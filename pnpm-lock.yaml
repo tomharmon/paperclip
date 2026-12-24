@@ -1178,6 +1178,9 @@ importers:
       '@github/copilot-linux-x64':
         specifier: 1.0.88
         version: 1.0.88
+      '@matrix-org/matrix-sdk-crypto-nodejs':
+        specifier: 0.8.0
+        version: 0.8.0
     devDependencies:
       '@opentelemetry/context-async-hooks':
         specifier: 2.10.0
@@ -3284,6 +3287,10 @@ packages:
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
+
+  '@matrix-org/matrix-sdk-crypto-nodejs@0.8.0':
+    resolution: {integrity: sha512-EGYJfxr+UY4GtSeUr/+vxtotveycr/CjE0K9kYEb7lHifTUB2mQ+XG9eKoRHvotn2mPFy+mrHJ19CPwAA0//BA==}
+    engines: {node: '>= 24'}
 
   '@mdx-js/react@3.1.1':
     resolution: {integrity: sha512-f++rKLQgUVYDAtECQ6fn/is15GkEH9+nZPM3MS0RcxVqoTfawHvDlSCH7JbMhAM6uJ32v3eXLvLmLvjGu7PTQw==}
@@ -8067,6 +8074,11 @@ packages:
     engines: {node: '>=10.5.0'}
     deprecated: Use your platform's native DOMException instead
 
+  node-downloader-helper@2.1.11:
+    resolution: {integrity: sha512-882fH2C9AWdiPCwz/2beq5t8FGMZK9Dx8TJUOIxzMCbvG7XUKM5BuJwN5f0NKo4SCQK6jR4p2TPm54mYGdGchQ==}
+    engines: {node: '>=14.18'}
+    hasBin: true
+
   node-fetch@3.3.2:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
@@ -11392,6 +11404,14 @@ snapshots:
       '@bufbuild/protobuf': 1.10.0
 
   '@marijn/find-cluster-break@1.0.4': {}
+
+  '@matrix-org/matrix-sdk-crypto-nodejs@0.8.0':
+    dependencies:
+      https-proxy-agent: 7.0.6
+      node-downloader-helper: 2.1.11
+    transitivePeerDependencies:
+      - supports-color
+    optional: true
 
   '@mdx-js/react@3.1.1(@types/react@19.2.18)(react@19.2.8)':
     dependencies:
@@ -16219,6 +16239,9 @@ snapshots:
       nice-grpc-common: 2.0.4
 
   node-domexception@1.0.0: {}
+
+  node-downloader-helper@2.1.11:
+    optional: true
 
   node-fetch@3.3.2:
     dependencies:
