@@ -5248,6 +5248,43 @@
       "liveProof": "verified"
     },
     {
+      "app": "plane",
+      "method": "mcp-api-key",
+      "auth": "api_key",
+      "policy": "provider-key",
+      "requestedScopes": [],
+      "capability": "provider-controlled",
+      "supportedActions": "List, search, create, update, archive, and delete Plane work items, comments, links, attachments, relations, and time logs; manage projects, cycles, modules, milestones, initiatives, releases, pages, views, dashboards, customers, states, labels, and members, within the user's Plane role and plan. 33 reviewed tools: 2 read, 2 write, 29 destructive, because most tools include a delete action.",
+      "evidence": [
+        "https://developers.plane.so/dev-tools/mcp-server",
+        "https://developers.plane.so/dev-tools/mcp-server-tools",
+        "https://github.com/makeplane/plane-mcp-server"
+      ],
+      "reviewedAt": "2026-12-23",
+      "liveProof": "not-run (protocol-only probe 2026-12-23: unauthenticated initialize on https://mcp.plane.so/http/api-key/mcp returned 401 with WWW-Authenticate: Bearer; no Plane access token was used)",
+      "keyPermissions": "In Plane, create a personal access token under Profile Settings → Personal Access Tokens, or a workspace access token under Workspace Settings → Access Tokens. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
+    },
+    {
+      "app": "plane",
+      "method": "mcp-oauth",
+      "auth": "oauth",
+      "policy": "explicit",
+      "requestedScopes": [
+        "read",
+        "write"
+      ],
+      "capability": "write",
+      "supportedActions": "List, search, create, update, archive, and delete Plane work items, comments, links, attachments, relations, and time logs; manage projects, cycles, modules, milestones, initiatives, releases, pages, views, dashboards, customers, states, labels, and members, within the user's Plane role and plan. 33 reviewed tools: 2 read, 2 write, 29 destructive, because most tools include a delete action. Access is limited to the workspace chosen during sign-in.",
+      "evidence": [
+        "https://developers.plane.so/dev-tools/mcp-server",
+        "https://developers.plane.so/dev-tools/mcp-server-tools",
+        "https://mcp.plane.so/.well-known/oauth-protected-resource/http/mcp",
+        "https://mcp.plane.so/.well-known/oauth-authorization-server/http"
+      ],
+      "reviewedAt": "2026-12-23",
+      "liveProof": "not-run (protocol-only probe 2026-12-23: unauthenticated initialize on https://mcp.plane.so/http/mcp returned 401 with RFC 9728 resource metadata; RFC 8414 metadata advertises a DCR registration_endpoint, PKCE S256, scopes read and write, and token endpoint methods client_secret_post and client_secret_basic, with no CIMD support. DCR registration and interactive sign-in were not run)"
+    },
+    {
       "app": "planetscale",
       "method": "mcp-insights-only",
       "auth": "oauth",

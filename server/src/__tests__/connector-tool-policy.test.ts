@@ -45,6 +45,23 @@ describe("reviewed connector risk dispatch", () => {
     }).quarantineNewEntries).toBe(true);
   });
 
+  it("classifies Plane's multi-action tools by their most dangerous action", () => {
+    // Red without the reviewed list: a resource name such as "workitem" has no
+    // verb, so the generic classifier reads a tool that can delete as a read.
+    expect(classifyRisk({ name: "workitem" }, "custom")).toBe("read");
+    for (const name of ["workitem", "project", "page", "member"]) {
+      expect(classifyRisk({ name }, "plane")).toBe("destructive");
+    }
+    for (const name of ["workspace", "workitem_subscriber"]) {
+      expect(classifyRisk({ name }, "plane")).toBe("write");
+    }
+    for (const name of ["get_pql_reference", "workitem_activity"]) {
+      expect(classifyRisk({ name }, "plane")).toBe("read");
+    }
+    expect(classifyRisk({ name: "future_resource" }, "plane")).toBe("destructive");
+    expect(connectorToolPolicy("plane").quarantineNewEntries).toBe(true);
+  });
+
   it("retains each provider's reviewed annotation precedence", () => {
     expect(classifyRisk({ name: "listProjects" }, "railway")).toBe("read");
     expect(classifyRisk({ name: "listProjects", annotations: { writeHint: true } }, "railway")).toBe("write");
