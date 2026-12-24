@@ -15057,8 +15057,8 @@ export function issueRoutes(
       const effectiveParentId = watchdogProductBugFollowUp
         ? null
         : (runDelegationParentId ?? rawCreateBody.parentId);
-      // Board users nest freely. Agents build at most parent → child trees: a
-      // deeper request is placed beside the requester, never rejected. The
+      // Board users nest freely. Agents nest up to MAX_AGENT_TASK_HIERARCHY_DEPTH:
+      // a deeper request is placed beside the requester, never rejected. The
       // service applies the same placement; authorization below checks both the
       // requested parent and the parent that is actually written.
       // Watchdog-scoped runs are authorized for the watched subtree, so their
@@ -15685,8 +15685,8 @@ export function issueRoutes(
         description: createBody.description,
       });
       // Board users nest freely, and watchdog follow-ups are located by parent.
-      // Other agents build at most parent → child trees: a child of a child is
-      // placed beside it instead (never rejected).
+      // Other agents nest up to MAX_AGENT_TASK_HIERARCHY_DEPTH: a child of a task
+      // at that depth is placed beside it instead (never rejected).
       const childSerializationContext =
         await resolveWatchdogFollowUpSerializationContext(req, parent);
       const childParentDepthPolicy: IssueParentDepthPolicy =

@@ -190,8 +190,8 @@ export interface IssueCreationSource {
 
 /**
  * Why a create or move did not use the requested parent. `max_agent_depth`:
- * agents may only build parent → child trees, so the task was placed as a
- * sibling of the requested parent. `has_children`: an agent tried to move a task
+ * the requested parent was already at MAX_AGENT_TASK_HIERARCHY_DEPTH, so the task
+ * was placed as a sibling of it. `has_children`: an agent tried to move a task
  * that has its own children under a parent; the move was skipped.
  */
 export type IssueParentAdjustmentReason = "max_agent_depth" | "has_children";

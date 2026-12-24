@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { RESPONSIBILITY_TOOL_NAMES } from "../responsibility-tools.js";
 import { createServer } from "node:http";
 import { createPaperclipHttpServer } from "../../http/server.js";
-import { LOW_TRUST_REVIEW_PRESET, upsertIssueDocumentSchema } from "@paperclipai/shared";
+import { LOW_TRUST_REVIEW_PRESET, MAX_AGENT_TASK_HIERARCHY_DEPTH, upsertIssueDocumentSchema } from "@paperclipai/shared";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   activityLog,
@@ -2147,9 +2147,22 @@ describe("PaperclipRunnerToolAuthority", () => {
     });
   });
 
-  it("places create_task beside a child task, except for watchdog-scoped runs", async () => {
+  /** Seeds the ancestors of a task whose own children would sit at the maximum depth. Returns the deepest. */
+  async function seedDepthAncestors() {
+    let parentId: string | null = null;
+    for (let level = 1; level <= MAX_AGENT_TASK_HIERARCHY_DEPTH - 2; level += 1) {
+      const id = randomUUID();
+      await db.insert(issues).values({ id, companyId, parentId, title: `Depth ancestor ${level}`, status: "todo", workMode: "standard" });
+      parentId = id;
+    }
+    return parentId;
+  }
+
+  it("places create_task beside a task at the maximum depth, except for watchdog-scoped runs", async () => {
     const rootId = randomUUID();
-    await db.insert(issues).values({ id: rootId, companyId, title: "Depth root", status: "todo", workMode: "standard" });
+    await db.insert(issues).values({
+      id: rootId, companyId, parentId: await seedDepthAncestors(), title: "Depth parent", status: "todo", workMode: "standard",
+    });
     async function childRun(watchdog: boolean, watchdogStatus = "active") {
       const childId = randomUUID();
       const childRunId = randomUUID();
@@ -2193,7 +2206,7 @@ describe("PaperclipRunnerToolAuthority", () => {
     })).rejects.toThrow(/watched issue subtree/);
   });
 
-  it("authorizes the placed parent: a hidden root rejects a named child parent and makes the default standalone", async () => {
+  it("authorizes the placed parent: a hidden parent rejects a named child parent and makes the default standalone", async () => {
     const hiddenRootId = randomUUID();
     const openChildId = randomUUID();
     const projectId = randomUUID();
@@ -2204,7 +2217,7 @@ describe("PaperclipRunnerToolAuthority", () => {
       { id: featureWorkspaceId, companyId, projectId, name: "Feature checkout" },
     ]);
     await db.insert(issues).values({
-      id: hiddenRootId, companyId, title: "Private root", status: "todo", workMode: "standard",
+      id: hiddenRootId, companyId, parentId: await seedDepthAncestors(), title: "Private parent", status: "todo", workMode: "standard",
       visibility: "private", privacyRootIssueId: hiddenRootId, responsibleUserId: "someone-else",
     });
     await db.insert(issues).values({
@@ -2263,9 +2276,15 @@ describe("PaperclipRunnerToolAuthority", () => {
     // Provenance names the chat whose run created it; the parent is structure.
     expect(row?.originIssueId).toBe(conversationId);
 
-    // A child of a child is placed beside it.
-    const deeper = await create("chat-deeper", { title: "Landing copy", parentTaskId: subtask.task.id });
-    expect(deeper.task.parentId).toBe(parent.task.id);
+    // Subtasks nest down to the maximum depth; one more is placed beside the deepest.
+    let deepest = subtask;
+    for (let level = 3; level <= MAX_AGENT_TASK_HIERARCHY_DEPTH; level += 1) {
+      const nested = await create(`chat-level-${level}`, { title: `Level ${level}`, parentTaskId: deepest.task.id });
+      expect(nested.task.parentId).toBe(deepest.task.id);
+      deepest = nested;
+    }
+    const deeper = await create("chat-deeper", { title: "Landing copy", parentTaskId: deepest.task.id });
+    expect(deeper.task.parentId).toBe(deepest.task.parentId);
 
     await expect(create("chat-under-conversation", { title: "Under the chat", parentTaskId: conversationId }))
       .rejects.toThrow(/conversation cannot be a parent/i);

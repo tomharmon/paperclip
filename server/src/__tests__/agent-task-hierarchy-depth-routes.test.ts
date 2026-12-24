@@ -4,6 +4,7 @@ import request from "supertest";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { activityLog, agents, companies, createDb, heartbeatRuns, issues } from "@paperclipai/db";
+import { MAX_AGENT_TASK_HIERARCHY_DEPTH } from "@paperclipai/shared";
 import { getEmbeddedPostgresTestSupport, startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 import { issueRoutes } from "../routes/issues.js";
 import { errorHandler } from "../middleware/index.js";
@@ -16,7 +17,9 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
   let database: Awaited<ReturnType<typeof startEmbeddedPostgresTestDatabase>>;
   const companyId = randomUUID();
   const agentId = randomUUID();
-  const rootId = randomUUID();
+  // childId sits at the agent depth limit, parentId directly above it.
+  const ancestorIds = Array.from({ length: MAX_AGENT_TASK_HIERARCHY_DEPTH - 2 }, () => randomUUID());
+  const parentId = randomUUID();
   const childId = randomUUID();
   const conversationId = randomUUID();
   const runOnChild = randomUUID();
@@ -32,8 +35,9 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
     });
     await db.insert(agents).values({ id: agentId, companyId, name: "Coder", role: "engineer", adapterType: "codex_local", status: "active" });
     await db.insert(issues).values([
-      { id: rootId, companyId, title: "Ship the feature", identifier: "DEP-1", issueNumber: 1, status: "in_progress", assigneeAgentId: agentId },
-      { id: childId, companyId, parentId: rootId, title: "Build the API", identifier: "DEP-2", issueNumber: 2, status: "in_progress", assigneeAgentId: agentId },
+      ...ancestorIds.map((id, index) => ({ id, companyId, parentId: ancestorIds[index - 1] ?? null, title: `Ancestor ${index + 1}`, status: "in_progress" as const })),
+      { id: parentId, companyId, parentId: ancestorIds.at(-1) ?? null, title: "Ship the feature", identifier: "DEP-1", issueNumber: 1, status: "in_progress", assigneeAgentId: agentId },
+      { id: childId, companyId, parentId, title: "Build the API", identifier: "DEP-2", issueNumber: 2, status: "in_progress", assigneeAgentId: agentId },
       { id: conversationId, companyId, title: "Chat", identifier: "DEP-3", issueNumber: 3, status: "in_review", assigneeAgentId: agentId,
         conversationAgentId: agentId, conversationUserId: "board-user", conversationState: "waiting" },
     ]);
@@ -69,7 +73,7 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
     reason: "max_agent_depth",
     applied: true,
     requestedParent: { id: childId, identifier: "DEP-2" },
-    effectiveParent: { id: rootId, identifier: "DEP-1" },
+    effectiveParent: { id: parentId, identifier: "DEP-1" },
   };
 
   it("places a run's default follow-up beside the child task it is working on", async () => {
@@ -77,12 +81,12 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
       .post(`/api/companies/${companyId}/issues`)
       .send({ title: "Write the migration" });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
-    expect(created.body.parentId).toBe(rootId);
+    expect(created.body.parentId).toBe(parentId);
     expect(created.body.originIssueId).toBe(childId);
     expect(created.body.originRunId).toBe(runOnChild);
     expect(created.body.parentAdjusted).toEqual(expectedAdjustment);
     expect((await activity(created.body.id, "issue.created"))?.details).toMatchObject({
-      parentId: rootId,
+      parentId,
       parentAdjusted: expectedAdjustment,
       parentDefaultedFromRunIssue: true,
     });
@@ -91,12 +95,12 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
     expect(detail.body.createdFrom).toMatchObject({ issue: { id: childId, identifier: "DEP-2" } });
   });
 
-  it("places an explicit agent grandchild beside the requester instead of failing", async () => {
+  it("places an explicit child below the limit beside the requester instead of failing", async () => {
     const created = await request(app(agentActor(runOnChild)))
       .post(`/api/companies/${companyId}/issues`)
       .send({ title: "Add tests", parentId: childId });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
-    expect(created.body.parentId).toBe(rootId);
+    expect(created.body.parentId).toBe(parentId);
     expect(created.body.parentAdjusted).toEqual(expectedAdjustment);
   });
 
@@ -105,26 +109,26 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
       .post(`/api/issues/${childId}/children`)
       .send({ title: "Update the docs" });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
-    expect(created.body.parentId).toBe(rootId);
+    expect(created.body.parentId).toBe(parentId);
     expect(created.body.originIssueId).toBe(childId);
     expect(created.body.parentAdjusted).toEqual(expectedAdjustment);
     expect((await activity(created.body.id, "issue.child_created"))?.details).toMatchObject({
-      parentId: rootId,
+      parentId,
       requestedParentId: childId,
     });
   });
 
-  it("lets board users create grandchildren", async () => {
+  it("lets board users nest below the agent limit", async () => {
     const created = await request(app(boardActor))
       .post(`/api/companies/${companyId}/issues`)
-      .send({ title: "Board grandchild", parentId: childId });
+      .send({ title: "Board subtask", parentId: childId });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body.parentId).toBe(childId);
     expect(created.body).not.toHaveProperty("parentAdjusted");
 
     const viaChildren = await request(app(boardActor))
       .post(`/api/issues/${childId}/children`)
-      .send({ title: "Board grandchild via children route" });
+      .send({ title: "Board subtask via children route" });
     expect(viaChildren.status, JSON.stringify(viaChildren.body)).toBe(201);
     expect(viaChildren.body.parentId).toBe(childId);
   });
@@ -140,10 +144,10 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
       .patch(`/api/issues/${agentMoved}`)
       .send({ parentId: childId });
     expect(byAgent.status, JSON.stringify(byAgent.body)).toBe(200);
-    expect(byAgent.body.parentId).toBe(rootId);
+    expect(byAgent.body.parentId).toBe(parentId);
     expect(byAgent.body.parentAdjusted).toEqual(expectedAdjustment);
     expect((await activity(agentMoved, "issue.updated"))?.details).toMatchObject({
-      parentId: rootId,
+      parentId,
       requestedParentId: childId,
       parentAdjusted: expectedAdjustment,
     });
@@ -156,20 +160,16 @@ describePostgres("agent task hierarchy depth through the issue routes", () => {
     expect(byBoard.body).not.toHaveProperty("parentAdjusted");
   });
 
-  it("records a top-level placement when an agent moves under a legacy conversation child", async () => {
+  it("lets an agent move a task under a legacy conversation child", async () => {
     const movingId = randomUUID();
-    await db.insert(issues).values({ id: movingId, companyId, parentId: rootId, title: "Move to top", status: "todo", assigneeAgentId: agentId });
+    await db.insert(issues).values({ id: movingId, companyId, parentId, title: "Move beside the chat work", status: "todo", assigneeAgentId: agentId });
 
     const moved = await request(app(agentActor(runOnChild)))
       .patch(`/api/issues/${movingId}`)
       .send({ parentId: legacyConversationChildId });
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
-    expect(moved.body.parentId).toBeNull();
-    expect(moved.body.parentAdjusted).toMatchObject({ reason: "max_agent_depth", effectiveParent: null });
-    expect((await activity(movingId, "issue.updated"))?.details).toMatchObject({
-      parentId: null,
-      requestedParentId: legacyConversationChildId,
-    });
+    expect(moved.body.parentId).toBe(legacyConversationChildId);
+    expect(moved.body).not.toHaveProperty("parentAdjusted");
   });
 
   it("lets a chat create a top-level task and a child under it", async () => {

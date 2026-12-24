@@ -234,12 +234,14 @@ export const ISSUE_HARNESS_KINDS = ["skill_test"] as const;
 export type IssueHarnessKind = (typeof ISSUE_HARNESS_KINDS)[number];
 export const MAX_ISSUE_REQUEST_DEPTH = 1024;
 /**
- * Deepest task tree an agent (or automation acting for one) may create: a root
- * task plus one level of children. A deeper request is not rejected; the new
- * task is parented at this depth instead, as a sibling of the requester. Board
- * users are not limited, and existing deeper trees stay valid.
+ * Deepest task tree an agent (or automation acting for one) may create, counting
+ * the root task as level 1. Five levels fit a delegation chain such as executive,
+ * lead, engineer or reviewer, and the reviewer's own helpers, with one to spare.
+ * A deeper request is not rejected; the new task is parented at this depth
+ * instead, as a sibling of the requester. Board users are not limited, and
+ * existing deeper trees stay valid.
  */
-export const MAX_AGENT_TASK_HIERARCHY_DEPTH = 2;
+export const MAX_AGENT_TASK_HIERARCHY_DEPTH = 5;
 
 export const ISSUE_COMMENT_AUTHOR_TYPES = ["user", "agent", "system"] as const;
 export type IssueCommentAuthorType = (typeof ISSUE_COMMENT_AUTHOR_TYPES)[number];

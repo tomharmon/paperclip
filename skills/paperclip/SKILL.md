@@ -327,12 +327,12 @@ Because of that, follow these rules:
 - **Never imply a live watcher on a task you are marking `done`.** `done` means no follow-up on this issue, which contradicts an ongoing watcher. If real re-checking is still needed, keep the issue `in_progress`/`in_review` with a scheduled monitor instead of closing it.
 - This is enforced by state, not by narration: the disposition guard rejects an agent move to `in_review` (`invalid_issue_disposition`) unless a real review path exists — interaction, approval, human reviewer, typed participant, or an actually-scheduled monitor with a real `monitorNextCheckAt` — and the recovery classifier flags `in_review_without_action_path` for anything parked with no live wake path. Keep your comments consistent with that real state.
 
-**Task depth.** Agents build at most two levels: a top-level task and its
-children. If you ask for a child of a task that is already a child, the server
-does not error: it creates the task beside your task (under the same parent),
-keeps your task as the originating task, and returns `parentAdjusted` in the
-response. Moving a task that has its own children under another task is skipped
-the same way. Use `blockedByIssueIds` (or `blockParentUntilDone`) when your task
+**Task depth.** Agents build at most five levels, counting the top-level task as
+the first. If you ask for a child of a task that is already at the fifth level,
+the server does not error: it creates the task beside that task (under the same
+parent), keeps your task as the originating task, and returns `parentAdjusted`
+in the response. Moving a task that has its own children under another task is
+skipped, whatever the depth. Use `blockedByIssueIds` (or `blockParentUntilDone`) when your task
 must wait for the new work; nesting is not a wait. Users are not limited.
 
 **Step 9 — Optional task creation.** `POST /api/companies/{companyId}/issues` supports `parentId` and `goalId`. If you omit `parentId` while running an ordinary execution task, the server sets `parentId` to your current task and records that default in the creation activity (if you may not create a child under that task, for example under a protected assignment policy, the task stays standalone instead); send `parentId: null` only when the new task is intentionally top-level work (CLI: `--standalone`). Either way the follow-up keeps run provenance, and the task page shows "Created from <your task> by <you>" without implying a blocker. For conversation tasks, use the project handoff above instead. Every subtask gets its own workspace from the project base, never your checkout, branch or unmerged changes; to hand a subtask code, push or merge it first. Set `billingCode` for cross-team work.

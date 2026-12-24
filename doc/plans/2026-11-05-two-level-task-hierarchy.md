@@ -4,6 +4,10 @@ Date: 2026-11-05
 Status: Implemented with the recommended answers to the open decisions; see the
 implementation notes below for where the code differs from this plan.
 
+Update, 2026-12-24: agents may now nest five levels, not two
+(`MAX_AGENT_TASK_HIERARCHY_DEPTH`). The placement rules below still apply at the
+new limit.
+
 ## Implementation notes
 
 - **Exempt system machinery.** Watchdog review issues and their serialized

@@ -41,6 +41,7 @@ import {
   type IssueThreadInteractionPayload,
   type RequestCheckboxConfirmationPayload,
   type RequestItemVerdictsPayload,
+  MAX_AGENT_TASK_HIERARCHY_DEPTH,
 } from "@paperclipai/shared";
 import { instanceSettingsService } from "../services/instance-settings.js";
 import { issueService } from "../services/issues.js";
@@ -1350,10 +1351,18 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       status: "active",
     });
     await db.insert(agents).values(activeCodexAgentRow(assigneeAgentId, companyId, "CodexCoder", "engineer"));
+    // The current issue sits one level above the agent limit.
+    let ancestorId: string | null = null;
+    for (let level = 1; level <= MAX_AGENT_TASK_HIERARCHY_DEPTH - 2; level += 1) {
+      const id = randomUUID();
+      await db.insert(issues).values({ id, companyId, goalId, parentId: ancestorId, title: `Ancestor ${level}`, status: "todo" });
+      ancestorId = id;
+    }
     await db.insert(issues).values({
       id: issueId,
       companyId,
       goalId,
+      parentId: ancestorId,
       title: "Parent issue",
       status: "in_progress",
       priority: "medium",
@@ -1433,8 +1442,8 @@ describeEmbeddedPostgres("issueThreadInteractionService", () => {
       ]),
     );
 
-    // Agent-authored suggestions nest one level: the nested suggestion would be
-    // a grandchild, so it lands beside its suggested parent and records it as origin.
+    // The suggested parent is at the maximum depth, so the nested suggestion
+    // lands beside it and records it as origin.
     const children = await issuesSvc.list(companyId, { parentId: issueId });
     expect(children.map((child) => child.title).sort()).toEqual([
       "Create the nested follow-up",

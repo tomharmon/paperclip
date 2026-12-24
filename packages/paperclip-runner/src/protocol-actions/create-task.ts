@@ -184,7 +184,7 @@ export const createTaskAction = {
               "string",
               "null"
             ],
-            "description": "Optional parent task ID. Omit it to create a child of the current task, or a top-level task from a conversation. Agents nest one level: a child of a child is placed beside it, and the result reports the parent actually used. A conversation is never a parent.",
+            "description": "Optional parent task ID. Omit it to create a child of the current task, or a top-level task from a conversation. Agents nest up to five levels, counting the top-level task: a child of a task at the fifth level is placed beside it, and the result reports the parent actually used. A conversation is never a parent.",
             "minLength": 1,
             "maxLength": 200
           },

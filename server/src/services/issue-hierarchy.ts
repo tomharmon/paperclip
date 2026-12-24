@@ -153,9 +153,10 @@ export async function resolveNewTaskParent(
 
 /**
  * Plans a parent change for an existing issue from the requested parent's
- * chain. Under `flatten`, a move into a child is placed beside it, and a move
- * of an issue that has its own children is skipped (`parentId: undefined`),
- * since either would create grandchildren. Never throws for depth.
+ * chain. Under `flatten`, a move into a task at the maximum depth is placed
+ * beside it, and a move of an issue that has its own children is skipped
+ * (`parentId: undefined`), since its subtree could end up too deep. Never
+ * throws for depth.
  */
 export function planParentChange(
   existing: { parentId: string | null },

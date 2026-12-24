@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agents, companies, createDb, heartbeatRuns, issueRelations, issues } from "@paperclipai/db";
+import { MAX_AGENT_TASK_HIERARCHY_DEPTH } from "@paperclipai/shared";
 import {
   getEmbeddedPostgresTestSupport,
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
 import { issueService } from "../services/issues.ts";
-import { planIssueParentChange, resolveNewTaskParent } from "../services/issue-hierarchy.ts";
+import { placeTaskParent, planIssueParentChange, resolveNewTaskParent } from "../services/issue-hierarchy.ts";
 import { resolveIssueCreationSource } from "../services/issue-creation-source.ts";
 
 const embeddedPostgresSupport = await getEmbeddedPostgresTestSupport();
@@ -65,38 +66,63 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
     return id;
   }
 
-  async function seedTree(companyId: string) {
-    const suffix = randomUUID().slice(0, 8);
-    const rootIdentifier = `ROOT-${suffix}`;
-    const childIdentifier = `CHILD-${suffix}`;
-    const rootId = await seedIssue(companyId, { identifier: rootIdentifier });
-    const childId = await seedIssue(companyId, { parentId: rootId, identifier: childIdentifier });
-    return { rootId, childId, rootIdentifier, childIdentifier };
+  /** Seeds a chain of `length` nested tasks and returns the deepest, or null for none. */
+  async function seedChain(companyId: string, length: number) {
+    let deepestId: string | null = null;
+    for (let level = 0; level < length; level += 1) deepestId = await seedIssue(companyId, { parentId: deepestId });
+    return deepestId;
   }
 
-  it("places an agent's child-of-a-child beside the requester and keeps it as the origin", async () => {
+  /**
+   * Seeds a tree at the agent limit: `childId` sits at the maximum depth and
+   * `parentId` is its parent, so new work requested under the child belongs
+   * under the parent.
+   */
+  async function seedTree(companyId: string) {
+    const suffix = randomUUID().slice(0, 8);
+    const parentIdentifier = `PARENT-${suffix}`;
+    const childIdentifier = `CHILD-${suffix}`;
+    const ancestorId = await seedChain(companyId, MAX_AGENT_TASK_HIERARCHY_DEPTH - 2);
+    const parentId = await seedIssue(companyId, { parentId: ancestorId, identifier: parentIdentifier });
+    const childId = await seedIssue(companyId, { parentId, identifier: childIdentifier });
+    return { parentId, childId, parentIdentifier, childIdentifier };
+  }
+
+  it("places a child of a task at the maximum depth beside it and keeps it as the origin", async () => {
     const { companyId } = await seedCompany();
-    const { rootId, childId, rootIdentifier, childIdentifier } = await seedTree(companyId);
+    const { parentId, childId, parentIdentifier, childIdentifier } = await seedTree(companyId);
 
     // expectedParentId: the route authorized the placed ancestor.
     const created = await issueService(db).create(companyId, {
       title: "Follow-up from the child",
       parentId: childId,
-      expectedParentId: rootId,
+      expectedParentId: parentId,
     });
 
-    expect(created.parentId).toBe(rootId);
+    expect(created.parentId).toBe(parentId);
     expect(created.originIssueId).toBe(childId);
     expect(created.privacyParentIssueId).toBe(childId);
     expect(created.parentAdjusted).toEqual({
       reason: "max_agent_depth",
       applied: true,
       requestedParent: { id: childId, identifier: childIdentifier },
-      effectiveParent: { id: rootId, identifier: rootIdentifier },
+      effectiveParent: { id: parentId, identifier: parentIdentifier },
     });
   });
 
-  it("lets board users create grandchildren", async () => {
+  it("lets agents nest a whole delegation chain", async () => {
+    const { companyId } = await seedCompany();
+    let parentId: string = await seedIssue(companyId);
+
+    for (let depth = 2; depth <= MAX_AGENT_TASK_HIERARCHY_DEPTH; depth += 1) {
+      const created = await issueService(db).create(companyId, { title: `Level ${depth}`, parentId });
+      expect(created.parentId).toBe(parentId);
+      expect(created.parentAdjusted).toBeUndefined();
+      parentId = created.id;
+    }
+  });
+
+  it("lets board users nest below the agent limit", async () => {
     const { companyId } = await seedCompany();
     const { childId } = await seedTree(companyId);
 
@@ -111,14 +137,14 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
     expect(created.parentAdjusted).toBeUndefined();
   });
 
-  it("creates direct children of a top-level task unchanged", async () => {
+  it("creates a task at the maximum depth unchanged", async () => {
     const { companyId } = await seedCompany();
-    const { rootId } = await seedTree(companyId);
+    const { parentId } = await seedTree(companyId);
 
-    const created = await issueService(db).create(companyId, { title: "Second child", parentId: rootId });
+    const created = await issueService(db).create(companyId, { title: "Second child", parentId });
 
-    expect(created.parentId).toBe(rootId);
-    expect(created.originIssueId).toBe(rootId);
+    expect(created.parentId).toBe(parentId);
+    expect(created.originIssueId).toBe(parentId);
     expect(created.parentAdjusted).toBeUndefined();
   });
 
@@ -140,29 +166,29 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
     expect(created.originRunId).toBe(runId);
   });
 
-  it("flattens legacy deep trees to their root", async () => {
+  it("places work under a too-deep legacy task at the maximum depth", async () => {
     const { companyId } = await seedCompany();
-    const { rootId, childId } = await seedTree(companyId);
+    const { parentId, childId } = await seedTree(companyId);
     const grandchildId = await seedIssue(companyId, { parentId: childId });
 
-    const created = await issueService(db).create(companyId, { title: "Under legacy grandchild", parentId: grandchildId, expectedParentId: rootId });
+    const created = await issueService(db).create(companyId, { title: "Under legacy grandchild", parentId: grandchildId, expectedParentId: parentId });
 
-    expect(created.parentId).toBe(rootId);
+    expect(created.parentId).toBe(parentId);
     expect(created.originIssueId).toBe(grandchildId);
     expect(created.parentAdjusted?.requestedParent?.id).toBe(grandchildId);
   });
 
   it("blocks the requester, not the root, when a flattened child should block its parent", async () => {
     const { companyId } = await seedCompany();
-    const { rootId, childId } = await seedTree(companyId);
+    const { parentId, childId } = await seedTree(companyId);
 
     const { issue, parentBlockerAdded } = await issueService(db).createChild(childId, {
       title: "Blocking follow-up",
       blockParentUntilDone: true,
-      expectedParentId: rootId,
+      expectedParentId: parentId,
     });
 
-    expect(issue.parentId).toBe(rootId);
+    expect(issue.parentId).toBe(parentId);
     expect(issue.originIssueId).toBe(childId);
     expect(issue.parentAdjusted?.reason).toBe("max_agent_depth");
     expect(parentBlockerAdded).toBe(true);
@@ -184,25 +210,27 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
     expect(second.issue.id).toBe(first.issue.id);
   });
 
-  it("places under the real root of a legacy tree deeper than 64 levels", async () => {
+  it("counts depth from the real root of a legacy tree deeper than 64 levels", async () => {
     const { companyId } = await seedCompany();
-    const rootId = await seedIssue(companyId);
-    let deepestId = rootId;
-    for (let level = 1; level < 70; level += 1) deepestId = await seedIssue(companyId, { parentId: deepestId });
+    const deepestAllowedParentId = await seedChain(companyId, MAX_AGENT_TASK_HIERARCHY_DEPTH - 1);
+    let deepestId = deepestAllowedParentId!;
+    for (let level = MAX_AGENT_TASK_HIERARCHY_DEPTH; level <= 70; level += 1) deepestId = await seedIssue(companyId, { parentId: deepestId });
 
-    const created = await issueService(db).create(companyId, { title: "From the 70th level", parentId: deepestId, expectedParentId: rootId });
+    const created = await issueService(db).create(companyId, {
+      title: "From the 70th level", parentId: deepestId, expectedParentId: deepestAllowedParentId,
+    });
 
-    expect(created.parentId).toBe(rootId);
+    expect(created.parentId).toBe(deepestAllowedParentId);
     expect(created.originIssueId).toBe(deepestId);
   });
 
   it("does not move a task above a low-trust boundary root", async () => {
     const { companyId } = await seedCompany();
-    const rootId = await seedIssue(companyId);
+    const outsideId = await seedChain(companyId, MAX_AGENT_TASK_HIERARCHY_DEPTH - 1);
     const boundaryId = randomUUID();
     await seedIssue(companyId, {
       id: boundaryId,
-      parentId: rootId,
+      parentId: outsideId,
       executionPolicy: {
         authorizationPolicy: {
           trustBoundary: { mode: "low_trust_review", companyId, rootIssueId: boundaryId },
@@ -215,37 +243,37 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
     expect(placement).toEqual({ effectiveParentId: boundaryId, adjustment: null });
   });
 
-  it("falls back to top level when a legacy tree is rooted at a conversation", async () => {
-    const { companyId, agentId } = await seedCompany();
-    const conversationId = await seedIssue(companyId, { conversationAgentId: agentId, conversationUserId: "user-1", conversationState: "active", assigneeAgentId: agentId,
+  it("falls back to top level when the placed parent would be a conversation", () => {
+    const row = (id: string, parentId: string | null, conversationAgentId: string | null = null) =>
+      ({ id, identifier: null, parentId, conversationAgentId, executionPolicy: null });
+    const tasks = Array.from({ length: MAX_AGENT_TASK_HIERARCHY_DEPTH }, (_, index) => row(`task-${index}`, `task-${index + 1}`));
+    // The requested parent is at the maximum depth; its own parent is a conversation.
+    tasks[1] = row("task-1", "task-2", "agent-1");
+
+    expect(placeTaskParent(tasks, "flatten")).toMatchObject({
+      effectiveParentId: null,
+      adjustment: { reason: "max_agent_depth", effectiveParent: null },
     });
-    const legacyChildId = await seedIssue(companyId, { parentId: conversationId });
-
-    const created = await issueService(db).create(companyId, { title: "From legacy chat child", parentId: legacyChildId });
-
-    expect(created.parentId).toBeNull();
-    expect(created.originIssueId).toBe(legacyChildId);
-    expect(created.parentAdjusted).toMatchObject({ reason: "max_agent_depth", effectiveParent: null });
   });
 
   it("rejects a create whose locked placement differs from the authorized one", async () => {
     const { companyId } = await seedCompany();
-    const { rootId, childId } = await seedTree(companyId);
+    const { parentId, childId } = await seedTree(companyId);
     const otherRootId = await seedIssue(companyId);
-    // The route authorized placement under rootId; the child then moved.
+    // The route authorized placement under parentId; the child then moved.
     await db.update(issues).set({ parentId: otherRootId }).where(eq(issues.id, childId));
 
     await expect(issueService(db).create(companyId, {
       title: "Stale placement",
       parentId: childId,
-      expectedParentId: rootId,
+      expectedParentId: parentId,
     })).rejects.toMatchObject({ status: 409 });
   });
 
   it("dedupes recent titles per requester, not across siblings placed under the same root", async () => {
     const { companyId } = await seedCompany();
-    const { rootId, childId } = await seedTree(companyId);
-    const otherChildId = await seedIssue(companyId, { parentId: rootId });
+    const { parentId, childId } = await seedTree(companyId);
+    const otherChildId = await seedIssue(companyId, { parentId });
 
     const first = await issueService(db).create(companyId, { title: "Write tests", parentId: childId, allowDuplicate: false });
     const second = await issueService(db).create(companyId, { title: "Write tests", parentId: otherChildId, allowDuplicate: false });
@@ -384,8 +412,12 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
     });
     expect(fromHidden.originIssueId).toBeNull();
 
+    // The siblings sit at the maximum depth, so work under one lands beside it.
     const rootId = randomUUID();
-    await seedIssue(companyId, { id: rootId, visibility: "private", privacyRootIssueId: rootId });
+    await seedIssue(companyId, {
+      id: rootId, parentId: await seedChain(companyId, MAX_AGENT_TASK_HIERARCHY_DEPTH - 2),
+      visibility: "private", privacyRootIssueId: rootId,
+    });
     const siblingA = await seedIssue(companyId, { parentId: rootId, visibility: "private", privacyRootIssueId: rootId });
     const siblingB = await seedIssue(companyId, { parentId: rootId, visibility: "private", privacyRootIssueId: rootId });
     const fromSibling = await issueService(db).create(companyId, {
@@ -400,14 +432,14 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
   describe("moves", () => {
     it("keeps the requested private parent as the privacy source of a placed move", async () => {
       const { companyId } = await seedCompany();
-      const rootId = await seedIssue(companyId);
+      const placedParentId = await seedChain(companyId, MAX_AGENT_TASK_HIERARCHY_DEPTH - 1);
       const privateChildId = randomUUID();
-      await seedIssue(companyId, { id: privateChildId, parentId: rootId, visibility: "private", privacyRootIssueId: privateChildId });
+      await seedIssue(companyId, { id: privateChildId, parentId: placedParentId, visibility: "private", privacyRootIssueId: privateChildId });
       const movingId = await seedIssue(companyId);
 
-      const updated = await issueService(db).update(movingId, { parentId: privateChildId, expectedParentId: rootId });
+      const updated = await issueService(db).update(movingId, { parentId: privateChildId, expectedParentId: placedParentId });
 
-      expect(updated?.parentId).toBe(rootId);
+      expect(updated?.parentId).toBe(placedParentId);
       expect(updated?.privacyParentIssueId).toBe(privateChildId);
       expect(updated?.visibility).toBe("private");
       expect(updated?.privacyRootIssueId).toBe(privateChildId);
@@ -424,29 +456,29 @@ describeEmbeddedPostgres("agent task hierarchy depth", () => {
 
     it("places an agent move into a child beside it", async () => {
       const { companyId } = await seedCompany();
-      const { rootId, childId } = await seedTree(companyId);
+      const { parentId, childId } = await seedTree(companyId);
       const movingId = await seedIssue(companyId);
 
-      const updated = await issueService(db).update(movingId, { parentId: childId, expectedParentId: rootId });
+      const updated = await issueService(db).update(movingId, { parentId: childId, expectedParentId: parentId });
 
-      expect(updated?.parentId).toBe(rootId);
+      expect(updated?.parentId).toBe(parentId);
       expect(updated?.parentAdjusted).toMatchObject({ reason: "max_agent_depth", applied: true });
     });
 
     it("skips only the parent change when the moved task has children", async () => {
       const { companyId } = await seedCompany();
-      const { rootId } = await seedTree(companyId);
+      const { parentId } = await seedTree(companyId);
       const movingId = await seedIssue(companyId);
       await seedIssue(companyId, { parentId: movingId });
 
-      const updated = await issueService(db).update(movingId, { parentId: rootId, title: "Renamed" });
+      const updated = await issueService(db).update(movingId, { parentId, title: "Renamed" });
 
       expect(updated?.parentId).toBeNull();
       expect(updated?.title).toBe("Renamed");
       expect(updated?.parentAdjusted).toMatchObject({
         reason: "has_children",
         applied: false,
-        requestedParent: { id: rootId },
+        requestedParent: { id: parentId },
         effectiveParent: null,
       });
     });
