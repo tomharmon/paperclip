@@ -436,12 +436,12 @@ const apps = [
     { featured: true },
   ],
   [
-    "microsoft-teams",
-    "Microsoft Teams",
+    "microsoft-teams-bot",
+    "Microsoft Teams Bot",
     "Let people start and continue Paperclip work with an agent from Microsoft Teams.",
     "communication",
     "teams.microsoft.com",
-    ["https://teams.microsoft.com/*"],
+    [],
     channelMethod(
       "microsoft-teams",
       [
@@ -472,6 +472,7 @@ const apps = [
         docs: "https://learn.microsoft.com/en-us/microsoftteams/platform/bots/how-to/create-a-bot-for-teams",
       },
     ),
+    { experimentalFeatureKey: "enableMicrosoftTeamsBot" },
   ],
   [
     "imessage-photon", "iMessage Photon",

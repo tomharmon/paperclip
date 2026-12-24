@@ -138,7 +138,14 @@ export function createChatPublicationWorker(db: Db, options: PublicationWorkerOp
     },
   ): Promise<string[]> {
     if (
-      !["discord", "slack", "telegram", "github", "matrix"].includes(input.endpoint.provider)
+      ![
+        "discord",
+        "slack",
+        "telegram",
+        "github",
+        "microsoft-teams",
+        "matrix",
+      ].includes(input.endpoint.provider)
     ) return [];
     const runId = input.closedProgressRunId ??
       (await receiptReactionCompletionRunId(tx, input.publication, input.payload));

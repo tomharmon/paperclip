@@ -135,7 +135,7 @@ export function createSetupProbes(db: Db, options: SetupProbesOptions) {
             }
           } else {
             // A linked Matrix account already proves delivery: only a received message can create it.
-            const verified = endpoint.provider === "matrix" || (["slack", "github", "telegram"].includes(endpoint.provider) && endpoint.setup.webhookVerifiedAt);
+            const verified = endpoint.provider === "matrix" || (["slack", "github", "telegram", "microsoft-teams"].includes(endpoint.provider) && endpoint.setup.webhookVerifiedAt);
             if (!verified || !endpoint.providerAccountId) {
               throw conflict("Verify the connection before finishing setup");
             }
