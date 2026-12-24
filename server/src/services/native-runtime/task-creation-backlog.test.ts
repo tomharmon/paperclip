@@ -516,7 +516,7 @@ describe("runner backlog task creation", () => {
         workers: f.workers,
       })).resolves.toBeUndefined();
       expect(created).toMatchObject({
-        parentId: f.adminRootIssue.id,
+        parentId: f.pluginParentIssue.id,
         projectId: f.pluginProjectId,
         projectWorkspaceId: null,
         workspaceSelection: {
