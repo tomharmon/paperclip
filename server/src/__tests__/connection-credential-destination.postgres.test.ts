@@ -371,9 +371,10 @@ const CASES: Case[] = [
   it.each([
     ["cluster", "weaviate", "https://api.weaviate.cloud/v1", { clusterHost: "one.c0.us-east-1.aws.weaviate.cloud" }, { clusterHost: "two.c0.us-east-1.aws.weaviate.cloud" }],
     ["content endpoint", "hygraph", "https://api-us-east-1.hygraph.com", { contentEndpoint: "https://eu-west-2.cdn.hygraph.com/content/project1/master" }, { contentEndpoint: "https://us-west-2.cdn.hygraph.com/content/project2/master" }],
+    ["instance", "plane", "https://api.plane.so", { instanceUrl: "https://plane.example.test", workspaceSlug: "acme" }, { instanceUrl: "https://other.example.test" }, "rest-self-hosted"],
     ["site", "datadog", "https://api.datadoghq.com", { site: "datadoghq.com" }, { site: "datadoghq.eu" }],
-  ])("refuses to change the %s a provider client sends to", async (_name, slug, url, methodConfig, next) => {
-    const { connection, config, other } = await seed({ name: slug, slug, url, kind: "organization", auth: "api_key", transport: "rest_api", config: { connectionMethodKey: "rest-api-key", methodConfig } });
+  ])("refuses to change the %s a provider client sends to", async (_name, slug, url, methodConfig, next, connectionMethodKey = "rest-api-key") => {
+    const { connection, config, other } = await seed({ name: slug, slug, url, kind: "organization", auth: "api_key", transport: "rest_api", config: { connectionMethodKey, methodConfig } });
     expect((await patch(connection.id, other, { config: { ...config, methodConfig: { ...methodConfig, ...next } } })).status).toBe(409);
     await patch(connection.id, other, { config: { ...config, managementUrl: "https://admin.example.test/" } }).expect(200);
   });

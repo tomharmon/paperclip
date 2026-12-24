@@ -13,6 +13,13 @@ import {
   mondayClient,
   mondayRisk,
 } from "./monday/index.js";
+import {
+  PLANE_TOOLS,
+  isCurrentPlaneCatalogEntry,
+  isPlaneConnection,
+  planeClient,
+  planeRisk,
+} from "./plane/index.js";
 
 export const PARTNER_REST_CONNECTORS: RestConnector[] = [
   {
@@ -34,5 +41,15 @@ export const PARTNER_REST_CONNECTORS: RestConnector[] = [
     isCurrent: isCurrentMondayCatalogEntry,
     client: (_connection, headers, request, signal, deadlineAt) =>
       mondayClient(headers, request, signal, deadlineAt),
+  },
+  {
+    sourceTemplateKey: "plane",
+    name: "Plane",
+    matches: isPlaneConnection,
+    tools: PLANE_TOOLS,
+    risk: planeRisk,
+    isCurrent: isCurrentPlaneCatalogEntry,
+    client: (connection, headers, request, signal, deadlineAt) =>
+      planeClient(headers, request, (connection.config?.methodConfig ?? {}) as Record<string, unknown>, signal, deadlineAt),
   },
 ];

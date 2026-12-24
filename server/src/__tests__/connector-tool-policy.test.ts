@@ -46,8 +46,9 @@ describe("reviewed connector risk dispatch", () => {
   });
 
   it("classifies Plane's multi-action tools by their most dangerous action", () => {
-    // Red without the reviewed list: a resource name such as "workitem" has no
-    // verb, so the generic classifier reads a tool that can delete as a read.
+    // Plane's own server annotates these tools. The reviewed list is the
+    // backstop: without a hint, a resource name such as "workitem" has no verb,
+    // so the generic classifier reads a tool that can delete as a read.
     expect(classifyRisk({ name: "workitem" }, "custom")).toBe("read");
     for (const name of ["workitem", "project", "page", "member"]) {
       expect(classifyRisk({ name }, "plane")).toBe("destructive");
@@ -60,6 +61,18 @@ describe("reviewed connector risk dispatch", () => {
     }
     expect(classifyRisk({ name: "future_resource" }, "plane")).toBe("destructive");
     expect(connectorToolPolicy("plane").quarantineNewEntries).toBe(true);
+    // The self-hosted REST adapter classifies its own tools beside that list.
+    expect(classifyRisk({ name: "plane_list_work_items" }, "plane")).toBe("read");
+    expect(classifyRisk({ name: "plane_update_work_item" }, "plane")).toBe("write");
+    for (const [transport, method, url] of [
+      ["rest_api", "rest-self-hosted", "https://api.plane.so"],
+      ["mcp_remote", "mcp-self-hosted", "https://plane.example.com/mcp/http/api-key/mcp"],
+      ["mcp_remote", "mcp-api-key", "https://mcp.plane.so/http/api-key/mcp"],
+    ] as const) {
+      expect(connectorToolPolicy("plane", {
+        transport, config: { sourceTemplateKey: "plane", connectionMethodKey: method, url },
+      }).quarantineNewEntries).toBe(true);
+    }
   });
 
   it("retains each provider's reviewed annotation precedence", () => {
