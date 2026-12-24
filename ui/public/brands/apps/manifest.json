@@ -1549,6 +1549,13 @@
       "localAsset": "/brands/apps/plain.png"
     },
     {
+      "slug": "plane",
+      "provider": "Plane",
+      "catalogVisible": true,
+      "localAsset": "/brands/apps/plane.svg",
+      "darkAsset": "/brands/apps/plane-dark.svg"
+    },
+    {
       "slug": "planetscale",
       "provider": "PlanetScale",
       "catalogVisible": false,

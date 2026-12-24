@@ -282,6 +282,7 @@ export const CONNECTABLE_APP_SLUGS = new Set([
   "hightouch",
   "activecampaign",
   "supermetrics",
+  "plane",
 ]);
 
 export const CONNECTABLE_APP_DEFINITIONS = APP_DEFINITIONS.filter((app) =>
