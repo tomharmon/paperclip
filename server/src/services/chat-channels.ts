@@ -1205,6 +1205,12 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
         continue;
       }
 
+      // Local ownership outlives the runtime during shutdown. A replacement would
+      // wait for the runtime being stopped, while that runtime may be waiting for
+      // the message handler that asked for this one.
+      if (shuttingDown && optionsForRuntime.requireDiscordOwnership === true && isLeasedChatEndpoint(record.endpoint))
+        throw discordGatewayNotOwnedError();
+
       const initialization: {
         context: RuntimeContext;
         discordGatewayOwned: boolean;
