@@ -1,3 +1,4 @@
+import { MatrixChatAdapter } from "./matrix/adapter.js";
 import { notifyChatEndpointConfiguration } from "./configuration-work-notifications.js";
 import { notifyChatConnectionHealth } from "./connection-health-notifications.js";
 import { createTelegramCallbackNoticeAuthority } from "./telegram/callback-notices.js";
@@ -788,6 +789,11 @@ export function createProviderEffects(db: Db, options: ProviderEffectsOptions) {
                   assertCurrent: async () => { await credentialLease.assertOwned(); },
                 });
                 sent = { id: receipt.id, threadId: payload.threadId };
+              } else if (claim.endpoint.provider === "matrix") {
+                const adapter = (await runtimeFor(claim.endpoint)).getProviderAdapter();
+                if (!(adapter instanceof MatrixChatAdapter)) throw new Error("Matrix adapter is unavailable");
+                const { id } = await adapter.publish(payload.threadId, `effect:${action.id}`, { markdown: payload.text });
+                sent = { id, threadId: payload.threadId };
               } else {
                 sent = await target.post(payload.text);
               }

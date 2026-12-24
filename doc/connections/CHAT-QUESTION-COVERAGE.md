@@ -24,6 +24,7 @@ its existing implementation is broken.
 | Speko | Not yet indexed | Establish applicable conversational paths and equivalents for controls; no qualification claim here. |
 | AgentMail | Not yet indexed | Include email reply and authenticated handoff behavior; no qualification claim here. |
 | iMessage Photon | [December 12, 2026 baseline](#imessage-photon-december-12-2026) | All eleven core experiences (Q01–Q11), native iMessage polls, multi-question sequential drafts, planning + confirmation rejection reasons, inbound/outbound media (PNG, HEIC preview, PDF), >5,600-char multipart replies, two-way tapback reactions, pause/resume, offline restart catch-up, and pending-sender confirmation observed live in macOS `Messages.app` against a local candidate; limited scope below. |
+| Matrix | [December 23, 2026 record](#matrix-december-23-2026) | Numbered text replies. Single choice, rejection with a reason, and invalid answers observed on a real Synapse with a scripted client; the other forms have parser tests only. Not inspected in Element. |
 
 Do not turn an untested native path into “unsupported” or “not applicable.”
 Research provider capabilities before choosing a response path. A text/reply-only
@@ -228,3 +229,31 @@ The PAP-701 investigation and this campaign exposed distinct failures:
 These are reusable acceptance requirements. The eleven Slack cases, particular
 option counts, fixture choice, and temporary tunnel setup are campaign details;
 future providers must research their own controls, limits, and delivery mechanism.
+
+## Matrix: December 23, 2026
+
+**Scope:** a scripted, encrypted Matrix client against a disposable local Synapse
+and against the in-process test homeserver
+(`server/src/__tests__/matrix/channel.integration.test.ts`), plus parser tests
+(`server/src/services/chat-channels/matrix/interactions.test.ts`). Interactions
+were deterministic fixtures, not live model output. **No desktop or mobile Matrix
+client was used**, so no experience grade is claimed.
+
+Matrix has no interactive controls in its stable specification. Every form is a
+numbered text prompt that a linked person answers with a message.
+
+| ID | Treatment | Functional status | Experience |
+| --- | --- | --- | --- |
+| Q01 | Reply on the prompt, or type in a direct chat | Parser test only | Not run |
+| Q02 | Reply with a number | Pass on Synapse, including an out-of-range answer | Not run |
+| Q03 | Same numbered list, not paginated | Not run | Not run |
+| Q04 | Reply `1, 3` | Parser test only | Not run |
+| Q05 | Number, or Reply with your own words | Parser test only | Not run |
+| Q06 | As Q01; an invalid answer leaves the question open | Not run | Not run |
+| Q07 | `1` / `2`, with a reason where required | Pass on Synapse: rejection without a reason stayed open, rejection with a reason was saved, and an unlinked person's answer was ignored | Not run |
+| Q08 | Numbers, `accept`, `none`, or `reject` | Parser test only | Not run |
+| Q09 | Paperclip link | Not run | Not run |
+| Q10 | `all`, numbers, or `dismiss` | Parser test only | Not run |
+| Q11 | Paperclip link, or `not now` | Not run | Not run |
+
+**Remaining scope:** inspect every form in Element, unanswered and settled.

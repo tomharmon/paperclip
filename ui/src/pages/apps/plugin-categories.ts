@@ -25,7 +25,7 @@ const KEYWORDS: [PluginCategoryId, RegExp][] = [
   ["analytics", /\b(analytics|amplitude|mixpanel|posthog|segment|metrics|insight\w*|seo|ahrefs|semrush|chart\w*|report\w*|track\w*|baremetrics|databox|hotjar|plausible)\b/],
   ["data", /\b(database|sql|postgres\w*|mysql|mongo\w*|redis|snowflake|bigquery|databricks|clickhouse|airtable|baserow|sheets?|csv\w*|data\w*|warehouse|elastic\w*|algolia|pinecone|supabase|scrap\w*|crawl\w*|search)\b/],
   ["developer", /\b(github|gitlab|bitbucket|circleci|buildkite|sentry|datadog|vercel|netlify|cloudflare|aws|azure|gcp|docker|kubernetes|api\w*|sdk|browser\w*|code\w*|dev\w*|deploy\w*|bug\w*|test\w*|terraform|heroku|firebase|npm|webhook\w*|server|cloud\w*|monitor\w*)\b/],
-  ["communication", /\b(e?mail\w*|sms|slack|discord|teams|telegram|whatsapp|chat\w*|messag\w*|twilio|zoom|meet\w*|call\w*|voice|intercom|crisp|inbox|phone|texter|newsletter|webinar)\b/],
+  ["communication", /\b(e?mail\w*|sms|slack|discord|teams|telegram|matrix|whatsapp|chat\w*|messag\w*|twilio|zoom|meet\w*|call\w*|voice|intercom|crisp|inbox|phone|texter|newsletter|webinar)\b/],
   ["content", /\b(cms|content\w*|pdf\w*|docs?|image\w*|video\w*|photo\w*|media|design\w*|canva|figma|wordpress|blog\w*|webflow|youtube|podcast\w*|audio\w*|transcri\w*|translat\w*|caption\w*|screenshot\w*)\b/],
   ["productivity", /\b(calendar\w*|tasks?|todo\w*|projects?|notion|asana|trello|jira|clickup|crm|forms?|survey\w*|schedul\w*|notes?|hr|time\w*|booking\w*|sign|workflow\w*|automation|zapier|proposal\w*|recruit\w*|appointment\w*)\b/],
 ];

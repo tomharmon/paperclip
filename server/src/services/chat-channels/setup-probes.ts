@@ -134,7 +134,9 @@ export function createSetupProbes(db: Db, options: SetupProbesOptions) {
               throw conflict("Verify the Speko connection before finishing setup");
             }
           } else {
-            if (!["slack", "github", "telegram"].includes(endpoint.provider) || !endpoint.setup.webhookVerifiedAt || !endpoint.providerAccountId) {
+            // A linked Matrix account already proves delivery: only a received message can create it.
+            const verified = endpoint.provider === "matrix" || (["slack", "github", "telegram"].includes(endpoint.provider) && endpoint.setup.webhookVerifiedAt);
+            if (!verified || !endpoint.providerAccountId) {
               throw conflict("Verify the connection before finishing setup");
             }
             const linked = await findAuthorizedIdentityLink(endpoint, finishOptions!.optionalSlackTestForUser);
@@ -173,7 +175,9 @@ export function createSetupProbes(db: Db, options: SetupProbesOptions) {
                 eq(chatDeliveries.endpointId, endpoint.id),
                 eq(chatDeliveries.state, "processed"),
                 gte(chatDeliveries.processedAt, testStartedAt),
-                sql`${chatDeliveries.normalizedEvent}->>'trigger' = ${requiredTrigger}`,
+                endpoint.provider === "matrix"
+                  ? sql`${chatDeliveries.normalizedEvent}->>'trigger' in ('direct_message', 'mention')`
+                  : sql`${chatDeliveries.normalizedEvent}->>'trigger' = ${requiredTrigger}`,
               ),
             )
             .orderBy(desc(chatDeliveries.processedAt))
@@ -186,6 +190,8 @@ export function createSetupProbes(db: Db, options: SetupProbesOptions) {
             throw conflict(
               ["telegram", "imessage-photon"].includes(endpoint.provider)
                 ? "Send the test direct message before completing setup"
+                : endpoint.provider === "matrix"
+                  ? "Message the bot directly or mention it in a room before completing setup"
                 : "Reply once without mentioning the agent before completing setup",
               { code: "chat_test_follow_up_missing" },
             );

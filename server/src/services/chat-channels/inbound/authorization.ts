@@ -323,11 +323,11 @@ export function createChatInboundAuthority(db: Db, options: InboundAuthorityOpti
       ["active", "verifying"],
       { lockMode: "share" },
     );
-    // Photon setup already admits linked senders and publishes agent prompts.
+    // Photon and Matrix setup already admits linked senders and publishes agent prompts.
     // Let those prompts resolve so a clarifying question cannot deadlock the
     // actual-reply qualification. Other providers retain their active-only gate.
     if (!endpoint || (endpoint.status !== "active" &&
-      (endpoint.provider !== "imessage-photon" || endpoint.setup.step !== "test"))) {
+      ((endpoint.provider !== "imessage-photon" && endpoint.provider !== "matrix") || endpoint.setup.step !== "test"))) {
       throw forbidden("This chat action is no longer authorized", {
         code: "chat_action_authorization_changed",
       });
@@ -430,7 +430,8 @@ export function createChatInboundAuthority(db: Db, options: InboundAuthorityOpti
         enabled:
           thread.isDM ||
           enabledBySetupActivation ||
-          (endpoint.provider === "slack" && type === "channel"),
+          ((endpoint.provider === "slack" || endpoint.provider === "matrix") &&
+            type === "channel"),
       })
       .onConflictDoUpdate({
         target: [

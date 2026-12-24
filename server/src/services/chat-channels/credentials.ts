@@ -62,6 +62,8 @@ import {
 } from "../chat-teams-credentials.js";
 
 import { secretService } from "../secrets.js";
+import type { ChatSdkStatePersistence } from "../chat-sdk-state.js";
+import { prepareMatrixDevice, verifyMatrixCredentials } from "./matrix/credentials.js";
 import { isSecretProviderClientError } from "../../secrets/types.js";
 
 export const CHAT_HUMAN_CREDENTIAL_FIELDS = ["signingSecret", "webhookSecret", "privateKey", "clientSecret", "projectSecret"] as const;
@@ -83,6 +85,9 @@ type ChatCredentialsOptions = {
   fetchImpl: typeof globalThis.fetch;
   redactError: (error: unknown) => string;
   credentialFingerprint: (refs: ToolCredentialSecretRef[]) => string;
+  /** Self-hosted instances may use a homeserver on their own network. */
+  allowPrivateNetwork: boolean;
+  persistence: ChatSdkStatePersistence;
   verifyPhotonCredentials: ReturnType<typeof createPhotonCredentialChecks>["verifyPhotonCredentials"];
   preservesWebhookVerification?: (endpoint: EndpointRow, setup: EndpointRow["setup"], credentials: Record<string, string>) => boolean;
 };
@@ -99,7 +104,7 @@ export function createChatCredentials(db: Db, options: ChatCredentialsOptions) {
     );
     for (const [key, rawValue] of Object.entries(supplied ?? {})) {
       if (typeof rawValue === "string" && rawValue.trim())
-        values[key] = key === "privateKey" ? rawValue : rawValue.trim();
+        values[key] = key === "privateKey" || key === "password" ? rawValue : rawValue.trim();
     }
     if (endpoint.provider === "telegram" && !values.webhookSecret) {
       values.webhookSecret = randomBytes(32).toString("hex");
@@ -124,6 +129,7 @@ export function createChatCredentials(db: Db, options: ChatCredentialsOptions) {
     credentials: Record<string, string>,
   ): Promise<VerifiedProviderIdentity> {
     if (provider === "imessage-photon") return verifyPhotonCredentials(credentials);
+    if (provider === "matrix") return verifyMatrixCredentials(credentials, options.allowPrivateNetwork);
     if (provider === "slack") return verifySlackCredentials(credentials, fetchImpl, PROVIDER_CREDENTIAL_CHECK_TIMEOUT_MS);
     if (provider === "discord") return verifyDiscordCredentials(credentials, fetchImpl, redactError);
     if (provider === "telegram") return verifyTelegramCredentials(credentials, fetchImpl, PROVIDER_CREDENTIAL_CHECK_TIMEOUT_MS);
@@ -152,7 +158,9 @@ export function createChatCredentials(db: Db, options: ChatCredentialsOptions) {
     return (
       provider === "github" ||
       provider === "discord" ||
-      provider === "microsoft-teams" || provider === "imessage-photon"
+      provider === "microsoft-teams" || provider === "imessage-photon" ||
+      // Two connections would each replace the other's encryption keys.
+      provider === "matrix"
     );
   }
 
@@ -554,6 +562,8 @@ export function createChatCredentials(db: Db, options: ChatCredentialsOptions) {
     inventory: ChatProviderInventoryResult | null;
     managementUrl?: string;
   }> {
+    if (endpoint.provider === "matrix")
+      return { credentials: await prepareMatrixDevice(endpoint, credentials, options), inventory: null };
     try {
       if (endpoint.provider === "slack") return await prepareSlackInventory(credentials, fetchImpl);
       if (endpoint.provider === "github") return await prepareGitHubInventory(credentials, fetchImpl);

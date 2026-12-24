@@ -14,6 +14,7 @@ export {
 };
 import { answeredChatQuestionBody, chatInteractionPresentation } from "./chat-interaction-presentation.js";
 import { notifyChatPublicationWork } from "./chat-work-notifications.js";
+import { MATRIX_INTERACTION_KIND, matrixInteractionAcceptsReply, matrixPromptText } from "./chat-channels/matrix/interactions.js";
 import { nativePhotonInteraction } from "./photon/interactions.js";
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -305,7 +306,7 @@ export async function enqueueIssueInteractionChatPublications(
     if (interaction.kind === "propose_automation") continue;
     // Dashboard changes are applied in Paperclip only, by someone who may edit that person's responsibilities.
     if (interaction.kind === "propose_dashboard_changes") continue;
-    if (endpoint.provider !== "slack" && endpoint.provider !== "telegram" && endpoint.provider !== "imessage-photon" && interaction.kind !== "ask_user_questions" && interaction.kind !== "request_confirmation") continue;
+    if (endpoint.provider !== "slack" && endpoint.provider !== "telegram" && endpoint.provider !== "imessage-photon" && endpoint.provider !== "matrix" && interaction.kind !== "ask_user_questions" && interaction.kind !== "request_confirmation") continue;
     const isRichActionProvider = endpoint.provider === "slack" || endpoint.provider === "telegram";
     let connectionDecline = isRichActionProvider && endpoint.capabilities.actions && interaction.kind === "connection_intent" ? interaction : null;
     let suggestions = isRichActionProvider && endpoint.capabilities.actions ? nativeChatSuggestions(interaction) : null;
@@ -453,7 +454,7 @@ export async function enqueueIssueInteractionChatPublications(
             : [];
     if (connectionDecline && taskUrl) actions.unshift({ type: "link", label: "Review connection", url: taskUrl });
     if (suggestions && taskUrl) actions.push({ type: "link", label: "Revise in Paperclip", url: taskUrl });
-    const text = [presentation.title, presentationBody, taskUrl ? `Open the task in Paperclip to respond: ${taskUrl}` : "Open the task in Paperclip to respond."].join("\n\n");
+    const text = endpoint.provider === "matrix" ? matrixPromptText(interaction, [presentation.title, presentationBody].join("\n\n"), taskUrl) : [presentation.title, presentationBody, taskUrl ? `Open the task in Paperclip to respond: ${taskUrl}` : "Open the task in Paperclip to respond."].join("\n\n");
     const payload = projectSafeChatPublication({
       classification: "external",
       source: "issue_interaction",
@@ -518,6 +519,11 @@ export async function enqueueIssueInteractionChatPublications(
         await tx.insert(chatActions).values({ companyId: interaction.companyId, endpointId: endpoint.id, conversationId: conversation.id,
           kind: "photon_interaction", providerActionId: `photon:${reference}`,
           payload: { version: 1, reference, interactionId: interaction.id, publicationId: publication.id, sessionGeneration: conversation.sessionGeneration,
+            expiresAt: new Date(publication.createdAt.getTime() + CHAT_QUESTION_ACTION_TOKEN_TTL_MS).toISOString() }, status: "issued" });
+      } else if (publication && endpoint.provider === "matrix" && matrixInteractionAcceptsReply(interaction)) {
+        await tx.insert(chatActions).values({ companyId: interaction.companyId, endpointId: endpoint.id, conversationId: conversation.id,
+          kind: MATRIX_INTERACTION_KIND, providerActionId: `matrix:${publication.id}`,
+          payload: { version: 1, interactionId: interaction.id, publicationId: publication.id, sessionGeneration: conversation.sessionGeneration,
             expiresAt: new Date(publication.createdAt.getTime() + CHAT_QUESTION_ACTION_TOKEN_TTL_MS).toISOString() }, status: "issued" });
       } else if (publication && formDraft) {
         await tx.insert(chatActions).values(
@@ -668,6 +674,7 @@ export async function enqueueTerminalIssueInteractionChatPublications(
         eq(chatActions.companyId, interaction.companyId),
         inArray(chatActions.kind, [
           "photon_interaction",
+          MATRIX_INTERACTION_KIND,
           "question_answer",
           "question_form_open",
           "question_form_submit",
@@ -906,6 +913,7 @@ export async function cancelPendingIssueInteractionChatPublications(
           "question_form_submit",
           "confirmation_response",
           "photon_interaction",
+          MATRIX_INTERACTION_KIND,
           "telegram_card_control",
           "telegram_reply_question",
           "telegram_reply_prompt",

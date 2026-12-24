@@ -13,6 +13,7 @@ import { SetupWizardFooter } from "@/components/SetupWizard";
 import { ChatSetupNavigation } from "@/components/chat/ChatSetupNavigation";
 import { SlackIdentityStep } from "./SlackIdentityStep";
 import { TelegramSetup } from "./telegram/TelegramSetup";
+import { MatrixSetup } from "./matrix/MatrixSetup";
 import { PhotonConnectStep } from "./PhotonConnectStep";
 import { EmailEndpointSetup } from "./EmailEndpointSetup";
 import {
@@ -68,6 +69,7 @@ const providerNames: Record<ChatProvider, string> = {
   discord: "Discord",
   "microsoft-teams": "Microsoft Teams",
   telegram: "Telegram",
+  matrix: "Matrix",
   "imessage-photon": "iMessage Photon",
 };
 
@@ -119,6 +121,7 @@ export function ChatEndpointSetup() {
   const [params] = useSearchParams();
   if (params.get("provider") === "github") return <GitHubChatSetup />;
   if (params.get("provider") === "telegram") return <TelegramSetup />;
+  if (params.get("provider") === "matrix") return <MatrixSetup />;
   return params.get("provider") === "agentmail" ? <EmailEndpointSetup /> : <ChatSdkEndpointSetup />;
 }
 

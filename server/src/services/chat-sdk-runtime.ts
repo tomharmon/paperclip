@@ -1,4 +1,9 @@
 import { isPassiveSlackAction, normalizeSlackSelectionAction, slackSelectionValues } from "./chat-channels/slack/cards.js";
+import { MatrixChatAdapter, type MatrixConnection, type MatrixReceiverCallbacks } from "./chat-channels/matrix/adapter.js";
+import { isMatrixAuthFailure } from "./chat-channels/matrix/client.js";
+import { MatrixDeviceError } from "./chat-channels/matrix/crypto.js";
+import { MatrixState } from "./chat-channels/matrix/state.js";
+import { parseMatrixThreadId } from "./chat-channels/matrix/thread-id.js";
 import { PhotonChatAdapter, parsePhotonThreadId } from "./photon/adapter.js";
 import { PhotonLineAuthentication } from "./photon/cloud.js";
 import { PhotonState } from "./photon/state.js";
@@ -143,8 +148,8 @@ const DISCORD_GATEWAY_HEALTHY_SESSION_MS = 60_000;
 
 /** Public Paperclip provider ids. The Teams SDK name remains an internal detail. */
 export type ChatSdkProvider =
-  "slack" | "github" | "discord" | "microsoft-teams" | "telegram" | "imessage-photon";
-type ChatSdkAdapterKey = "slack" | "github" | "discord" | "teams" | "telegram" | "imessage-photon";
+  "slack" | "github" | "discord" | "microsoft-teams" | "telegram" | "imessage-photon" | "matrix";
+type ChatSdkAdapterKey = "slack" | "github" | "discord" | "teams" | "telegram" | "imessage-photon" | "matrix";
 
 interface ProviderConfigBase {
   /** Agent-derived native bot display/mention name. */
@@ -219,7 +224,12 @@ export interface ResolvedPhotonChatConfig extends ProviderConfigBase {
   intakeAfter: number;
   credentials: { allocation?: "dedicated" | "shared"; projectId: string; projectSecret: string; lineId: string; phoneNumber: string };
 }
+export interface ResolvedMatrixChatConfig extends ProviderConfigBase {
+  provider: "matrix";
+  connection: Omit<MatrixConnection, "companyId" | "endpointId">;
+}
 export type ResolvedChatSdkProviderConfig =
+  | ResolvedMatrixChatConfig
   | ResolvedPhotonChatConfig
   | ResolvedSlackChatConfig
   | ResolvedGitHubChatConfig
@@ -242,6 +252,7 @@ interface DurableAttachmentMetadata {
 }
 
 type ChatSdkAttachmentLocator =
+  | { kind: "matrix_media"; roomId: string; eventId: string }
   | PhotonAttachmentLocator
   | GitHubPublicAttachmentLocator
   | TeamsInlineImageLocator
@@ -493,6 +504,8 @@ export interface ChatSdkRuntimeCallbacks {
   onPhotonCheckpoint?(sequence: number): Promise<void>;
   onPhotonFailure?(error: unknown, cleanup?: PhotonFailureCleanup): Promise<void | PhotonFailureResponsibility>;
   onMessage(event: ChatSdkMessageCallbackEvent): Promise<void> | void;
+  /** Matrix receives over an authenticated sync that only its lease owner runs. */
+  matrix?: Omit<MatrixReceiverCallbacks, "admit">;
   onTelegramPolledUpdate?(update: TelegramPolledUpdate): Promise<boolean>;
   onTelegramAssertOwned?(): Promise<boolean>;
   onTelegramFatalError?(status: number, description: string): Promise<void> | void;
@@ -1384,6 +1397,7 @@ function createProviderAdapter(
   const resolvedLogger = adapterLogger(logger);
   switch (config.provider) {
     case "imessage-photon": throw new Error("Photon adapter requires scoped persistence");
+    case "matrix": throw new Error("Matrix adapter requires scoped persistence");
     case "slack": {
       const adapterConfig: SlackAdapterConfig = {
         ...config.credentials,
@@ -2186,6 +2200,10 @@ export class ChatSdkEndpointRuntime {
       ? new PhotonChatAdapter(options.providerConfig.userName,
           new PhotonLineAuthentication(options.providerConfig.credentials, options.providerConfig.credentials.projectSecret),
           new PhotonState({ companyId: options.companyId, endpointId: options.endpointId }, options.persistence))
+      : options.providerConfig.provider === "matrix"
+      ? new MatrixChatAdapter(options.providerConfig.userName,
+          { ...options.providerConfig.connection, companyId: options.companyId, endpointId: options.endpointId },
+          new MatrixState({ companyId: options.companyId, endpointId: options.endpointId }, options.persistence))
       : createProviderAdapter(
       options.providerConfig,
       options.logger,
@@ -2364,8 +2382,23 @@ export class ChatSdkEndpointRuntime {
   }
 
   async initialize(): Promise<void> {
-    await this.initializeChat();
+    try {
+      await this.initializeChat();
+    } catch (error) {
+      if (error instanceof MatrixDeviceError || isMatrixAuthFailure(error))
+        await this.runtimeOptions.callbacks.matrix?.onFatalError((error as Error).message);
+      throw error;
+    }
     this.assertNotRetired();
+    if (this.adapter instanceof MatrixChatAdapter && this.discordGatewayEnabled) {
+      const callbacks = this.runtimeOptions.callbacks.matrix;
+      if (!callbacks) throw new Error("Matrix receiver requires durable admission callbacks");
+      this.adapter.startReceiving({
+        ...callbacks,
+        assertOwned: async () => !this.retired && (await callbacks.assertOwned()),
+        admit: (dispatch) => this.admitReceived(dispatch),
+      });
+    }
     if (this.adapter instanceof PhotonChatAdapter && !this.photonReceiver) {
       const options = this.runtimeOptions;
       const config = options.providerConfig as ResolvedPhotonChatConfig;
@@ -2493,6 +2526,22 @@ export class ChatSdkEndpointRuntime {
     })().finally(() => {
       this.discordGatewayTask = null;
     });
+  }
+
+  /** Run a received event and wait until its durable admission has settled. */
+  private async admitReceived(dispatch: (options: WebhookOptions) => Promise<void> | void): Promise<void> {
+    const attempt: WebhookIngressAttempt = {
+      receivedAtMs: Date.now(),
+      callbackError: undefined,
+      callbackPromises: new Set(),
+    };
+    await this.webhookIngress.run(attempt, async () => {
+      const tasks: Promise<unknown>[] = [];
+      await dispatch({ waitUntil: (task) => void tasks.push(task) });
+      await Promise.allSettled(tasks);
+      while (attempt.callbackPromises.size > 0) await Promise.allSettled([...attempt.callbackPromises]);
+    });
+    if (attempt.callbackError !== undefined) throw attempt.callbackError;
   }
 
   async handleWebhook(
@@ -2870,6 +2919,14 @@ export class ChatSdkEndpointRuntime {
       const metadata = durableAttachmentMetadata(attachment);
       return locator && metadata ? { version: 1, provider: "telegram", attachment: metadata, locator } : null;
     }
+    if (this.adapter instanceof MatrixChatAdapter) {
+      const thread = source && parseMatrixThreadId(source.threadId);
+      const metadata = durableAttachmentMetadata(attachment);
+      return thread && metadata
+        ? { version: 1, provider: "matrix", attachment: metadata,
+            locator: { kind: "matrix_media", roomId: thread.roomId, eventId: source.messageId } }
+        : null;
+    }
     if (this.adapter instanceof PhotonChatAdapter && source?.message) {
       const thread = this.adapter.decodeThreadId(source.threadId);
       const locator = photonAttachmentLocator(attachment, thread.lineId, thread.chatGuid, source.message);
@@ -3045,6 +3102,15 @@ export class ChatSdkEndpointRuntime {
     descriptor: unknown,
     source?: ChatSdkAttachmentSource,
   ): Attachment | null {
+    if (this.adapter instanceof MatrixChatAdapter) {
+      const thread = source && parseMatrixThreadId(source.threadId);
+      if (!thread || !isRecord(descriptor) || descriptor.version !== 1 || descriptor.provider !== "matrix" || !isRecord(descriptor.locator)) return null;
+      const { kind, roomId, eventId } = descriptor.locator;
+      const metadata = isRecord(descriptor.attachment) ? durableAttachmentMetadata(descriptor.attachment as unknown as Attachment) : null;
+      if (!metadata || kind !== "matrix_media" || roomId !== thread.roomId || eventId !== source.messageId) return null;
+      const adapter = this.adapter;
+      return { ...metadata, fetchData: () => adapter.downloadAttachment(thread.roomId, source.messageId) };
+    }
     if (this.adapter instanceof PhotonChatAdapter && isRecord(descriptor) && descriptor.version === 1 && descriptor.provider === this.provider && source) {
       const parsed = photonAttachmentLocatorSchema.safeParse(descriptor.locator);
       const thread = this.adapter.decodeThreadId(source.threadId);
@@ -3241,6 +3307,7 @@ export class ChatSdkEndpointRuntime {
           connectorOrigin: validated.locator.connectorOrigin,
         };
         break;
+      case "matrix_media":
       case "photon_attachment":
       case "teams_inline_image":
         return null; // Only the exact source-bound branch above may authorize it.
@@ -3286,6 +3353,10 @@ export class ChatSdkEndpointRuntime {
       // Receiver admission has joined (including its failure path) before the
       // independently owned normal SDK/adapter teardown is attempted.
       try { await this.chat.shutdown(); } catch (error) { failures.push(error); }
+      if (this.adapter instanceof MatrixChatAdapter) {
+        // The SDK swallows disconnect failures; the key store must really close.
+        try { await this.adapter.disconnect(); } catch (error) { failures.push(error); }
+      }
       if (this.adapter instanceof PhotonChatAdapter) {
         // Chat4.39 logs/swallow disconnect rejections. Observe the SAME normal
         // adapter attempt, never an implicit second physical-close retry.

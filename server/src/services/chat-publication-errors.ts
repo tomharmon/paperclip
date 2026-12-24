@@ -239,6 +239,16 @@ export function classifyChatPublicationError(
   if (detailsCodes.includes("chat_endpoint_credentials_busy")) {
     return { kind: "retry", retryAfterMs: 1_000, reason };
   }
+  // Another server holds this connection, so nothing was sent from here.
+  if (detailsCodes.includes("chat_discord_gateway_not_owned")) {
+    return { kind: "retry", retryAfterMs: 5_000, reason };
+  }
+  if (names.includes("MatrixApiError")) {
+    if (codes.includes("M_FORBIDDEN") || codes.includes("M_NOT_FOUND")) return { kind: "resource_unavailable", reason };
+    // Sends reuse one transaction ID, so repeating an uncertain send is safe.
+    if (status === 0 || (status !== undefined && status >= 500))
+      return { kind: "retry", retryAfterMs: Math.min(60_000, 2 ** Math.max(0, attempt) * 1_000), reason };
+  }
 
   if (
     names.includes("AdapterRateLimitError") ||

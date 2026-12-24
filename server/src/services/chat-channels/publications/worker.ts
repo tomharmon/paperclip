@@ -103,6 +103,8 @@ type PublicationWorkerOptions = Pick<ReturnType<typeof createChatPublicationRepl
   claimPublicationTransportAuthorization: ReturnType<typeof createChatPublicationAuthorization>["claimPublicationTransportAuthorization"];
   commitTaskControlCompletion: ReturnType<typeof createChatPublicationTaskControl>["commitTaskControlCompletion"];
   currentTaskControlPayload: ReturnType<typeof createChatPublicationTaskControl>["currentTaskControlPayload"];
+  /** False while another server holds the only connection that can send. */
+  canSendFromHere: (endpoint: EndpointRow) => Promise<boolean>;
   endpointRecord: (endpointId: string) => Promise<EndpointRecord | null>;
   ensureDurablePublicationTransport: ReturnType<typeof createChatPublicationPreparation>["ensureDurablePublicationTransport"];
   finalizePublicationFailure: ReturnType<typeof createChatPublicationFailures>["finalizePublicationFailure"];
@@ -136,7 +138,7 @@ export function createChatPublicationWorker(db: Db, options: PublicationWorkerOp
     },
   ): Promise<string[]> {
     if (
-      !["discord", "slack", "telegram", "github"].includes(input.endpoint.provider)
+      !["discord", "slack", "telegram", "github", "matrix"].includes(input.endpoint.provider)
     ) return [];
     const runId = input.closedProgressRunId ??
       (await receiptReactionCompletionRunId(tx, input.publication, input.payload));
@@ -651,6 +653,31 @@ export function createChatPublicationWorker(db: Db, options: PublicationWorkerOp
                 attempts: publication.attempts,
                 nextAttemptAt: null,
                 redactedError: progressSupersessionReason,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(chatPublications.id, publication.id),
+                  eq(chatPublications.state, "streaming"),
+                  eq(chatPublications.attempts, publication.attempts + 1),
+                ),
+              );
+          });
+          return;
+        }
+        if (!(await options.canSendFromHere(endpoint))) {
+          // Another server holds this connection and will send it. Waiting for
+          // that server is not a failed attempt.
+          await publicationLease.assertOwned();
+          await db.transaction(async (tx) => {
+            await notifyChatPublicationWork(tx);
+            await notifyChatResponseAvailability(tx, publication);
+            await tx
+              .update(chatPublications)
+              .set({
+                state: "retry",
+                attempts: publication.attempts,
+                nextAttemptAt: new Date(Date.now() + 5_000),
                 updatedAt: new Date(),
               })
               .where(

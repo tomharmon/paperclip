@@ -10,6 +10,7 @@ import { notifyInstructionCommit } from "./instruction-commit-notifications.js";
 import { notifyScheduledRetryCancellation } from "./scheduled-retry-cancellation-notifications.js";
 import { notifyChatCompanyConfiguration } from "./chat-channels/configuration-work-notifications.js";
 import { chatCompanyDeletion } from "./chat-channels/company-deletion.js";
+import { deleteMatrixCompanyKeys } from "./chat-channels/matrix/crypto.js";
 import { createTailscaleCompanyDeletion } from "./connectors/tailscale/deletion.js";
 import { notifyToolConnectionHealth } from "./tool-connection-health-notifications.js";
 import { invalidateMembershipReadCache, invalidatePermissionGrantReadCache } from "./membership-read-cache.js";
@@ -229,5 +230,6 @@ export async function deleteCompany(db: Db, id: string, actorUserId?: string | n
   invalidateMembershipReadCache(db, { companyId: id });
   invalidatePermissionGrantReadCache(db, { companyId: id });
   await tailscaleDeletion.stopNetworks();
+  if (deleted) await deleteMatrixCompanyKeys(id);
   return deleted;
 }

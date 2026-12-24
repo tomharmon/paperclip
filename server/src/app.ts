@@ -722,6 +722,7 @@ export async function createApp(
   });
   const chatChannels = chatChannelService(db, {
     allowLocalVoiceBoard: opts.deploymentMode === "local_trusted",
+    allowPrivateProviderHosts: opts.deploymentMode !== "authenticated" || opts.deploymentExposure !== "public",
     deferWebhookProcessing: true,
     heartbeat: connectionIntentHeartbeat,
     publicBaseUrl: opts.authPublicBaseUrl,

@@ -38,9 +38,10 @@ export function createMessageResourceAdmission(db: Db, options: { ensureResource
   async function admitMessageResource(input: MessageResourceAdmissionInput) {
     const { endpoint, thread, addressed, suppressSetupDestinationActivation, surfaceKind } = input;
     const mayEnableSetupDestination =
-        // Slack channels start enabled. Never use first-test activation to
+        // Slack channels and Matrix rooms start enabled. Never use first-test activation to
         // override an existing channel the operator explicitly disabled.
         endpoint.provider !== "slack" &&
+        endpoint.provider !== "matrix" &&
         endpoint.provider !== "imessage-photon" &&
         !thread.isDM &&
         endpoint.status === "verifying" &&

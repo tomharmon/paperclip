@@ -91,6 +91,7 @@ const providerNames: Record<ChatProvider, string> = {
   discord: "Discord",
   "microsoft-teams": "Microsoft Teams",
   telegram: "Telegram",
+  matrix: "Matrix",
   "imessage-photon": "iMessage Photon",
 };
 
@@ -130,6 +131,12 @@ const providerLifecycleGuidance: Record<
   "imessage-photon": {
     reconnect: "Reconnect verifies the same Photon project and line allocation, then recovers eligible missed messages.",
     remove: "Disconnect archives this channel and removes its saved secret. Your Photon project, number, subscription, and Messages history remain in Photon.",
+  },
+  matrix: {
+    reconnect:
+      "Reconnect verifies this same Matrix account and its encryption keys. It does not change which spaces and rooms the bot is in.",
+    remove:
+      "Paperclip archives the endpoint, stops receiving messages, and deletes the saved token and this bot's local encryption keys. The Matrix account stays in its spaces and rooms until you remove it in Matrix.",
   },
   telegram: {
     reconnect:
@@ -528,7 +535,7 @@ function Settings({
     queryKey: queryKeys.chatEndpoints.resources(endpointId),
     queryFn: () => chatEndpointsApi.listResources(endpointId),
     enabled: endpoint.provider !== "speko",
-    ...(endpoint.provider === "slack" || endpoint.provider === "telegram" ? liveChatQueryOptions : {}),
+    ...(endpoint.provider === "slack" || endpoint.provider === "telegram" || endpoint.provider === "matrix" ? liveChatQueryOptions : {}),
   });
   const resourcesView = useQueryView(resourcesQuery);
   const saveResources = useMutation({
@@ -583,7 +590,9 @@ function Settings({
             ? "Allowed Channels"
             : endpoint.provider === "telegram"
               ? "Allowed Chats & Groups"
-              : "Destinations"}
+              : endpoint.provider === "matrix"
+                ? "Rooms"
+                : "Destinations"}
         </h3>
         {resourcesView.kind === "error" ? <QueryErrorState size="inline" error={resourcesQuery.error} action={endpoint.provider === "slack" ? "load the channels" : endpoint.provider === "telegram" ? "load the chats and groups" : "load the destinations"} onRetry={resourcesView.retry} retrying={resourcesView.isFetching} /> : resourcesQuery.isLoading || resourcesView.kind === "reconnecting" ? (
           <p className="text-sm text-muted-foreground">
@@ -597,7 +606,9 @@ function Settings({
                 ? endpoint.photonAllocation === "shared"
                   ? "Direct messages are enabled automatically. Groups require a dedicated Photon line."
                   : `Add ${endpoint.botExternalId ?? "this number"} to an Apple Messages group and send a message to discover it here.`
-                : "No destinations yet."}
+                : endpoint.provider === "matrix"
+                  ? `Invite ${endpoint.botExternalId ?? "the bot"} to a space to connect its rooms.`
+                  : "No destinations yet."}
           </p>
         ) : (
           <div className={endpoint.provider === "slack" ? "space-y-1" : "divide-y divide-border border-y border-border"}>
@@ -611,7 +622,7 @@ function Settings({
                   {(resource.availability !== "available" || resource.detail) && <p className="text-xs text-muted-foreground">
                     {resource.availability === "available"
                       ? resource.detail
-                      : "Unavailable at the provider"}
+                      : (resource.detail ?? "Unavailable at the provider")}
                   </p>}
                   {resource.participants?.length ? <p className="mt-1 break-words text-xs text-muted-foreground">Participants: {resource.participants.join(", ")}</p> : null}
                 </div>

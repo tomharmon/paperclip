@@ -133,6 +133,7 @@ function providerSetupState(
     case "speko":
       return { step, providerUrl: "https://platform.speko.ai/", webhookUrl } as const;
     case "imessage-photon": return { step, providerUrl: "https://photon.codes/", testStartedAt: endpoint.setup.testStartedAt } as const;
+    case "matrix": return { step, testStartedAt: endpoint.setup.testStartedAt ?? null } as const;
     case "agentmail": return endpoint.setup;
     case "slack": {
       return slackSetupState({ endpoint, webhookUrl, step, assignedAgentName });
@@ -377,7 +378,7 @@ function providerSetupState(
         // database created before the column default was hardened.
         requireAtMention: input.provider === "slack",
         allowGroupChats: !["microsoft-teams", "speko"].includes(input.provider),
-        allowUnlinkedPeople: !["slack", "imessage-photon", "speko"].includes(input.provider),
+        allowUnlinkedPeople: !["slack", "imessage-photon", "speko", "matrix"].includes(input.provider),
         capabilities: CAPABILITIES[input.provider],
         setup: {
           step: "provider_setup",

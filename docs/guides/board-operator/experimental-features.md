@@ -44,7 +44,7 @@ Those commands change the same opt-in settings that the UI manages.
 ## Chat connectors
 
 **Chat connectors** is off by default. Enable it to connect a dedicated
-Slack, GitHub, Microsoft Teams, Telegram, or Discord bot to one Paperclip
+Slack, GitHub, Microsoft Teams, Telegram, Discord, or Matrix bot to one Paperclip
 agent. The experiment shows chat setup, connection management, agent channels,
 and external task controls.
 

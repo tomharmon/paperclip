@@ -69,6 +69,7 @@ const chatProviderName = (provider) =>
     slack: "Slack",
     telegram: "Telegram",
     "imessage-photon": "iMessage Photon",
+    matrix: "Matrix",
   })[provider];
 const channelMethod = (
   provider,
@@ -479,6 +480,34 @@ const apps = [
     channelMethod("imessage-photon", [field("projectSecret", "Project secret", "Photon project secret")], ["direct_message", "group_chat"],
       "Connect a Photon Cloud project. Pro shared lines support DMs after sender enrollment in Photon and identity linking in Paperclip. Dedicated lines also support individually enabled groups.",
       { register: "https://photon.codes/", docs: "https://photon.codes/docs/spectrum-ts/providers/imessage/connection-and-routing" }),
+  ],
+  [
+    "matrix",
+    "Matrix",
+    "Let people start and continue Paperclip work with an agent from Matrix rooms and spaces, including encrypted ones.",
+    "communication",
+    "matrix.org",
+    ["https://matrix.to/*"],
+    channelMethod(
+      "matrix",
+      [
+        {
+          key: "homeserverUrl",
+          label: "Homeserver address",
+          type: "text",
+          required: true,
+          placeholder: "https://matrix.example.com",
+          secret: false,
+        },
+        field("accessToken", "Bot access token", "syt_..."),
+      ],
+      ["space", "room", "direct_message"],
+      "Create one dedicated Matrix account for this agent on your homeserver, then connect it with its access token. Invite the bot to a space to give it every room in that space.",
+      {
+        register: "https://matrix.org/ecosystem/servers/",
+        docs: "https://spec.matrix.org/latest/client-server-api/",
+      },
+    ),
   ],
   [
     "telegram",
