@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "slug": "plane",
+  "name": "Plane",
+  "description": "Create, update, and read Plane work items, projects, cycles, modules, and pages.",
+  "categories": [
+    "productivity"
+  ],
+  "featured": false,
+  "branding": {
+    "logoUrl": "/brands/apps/plane.svg",
+    "darkLogoUrl": "/brands/apps/plane-dark.svg"
+  },
+  "urlPatterns": [
+    "https://mcp.plane.so/*"
+  ],
+  "docsUrl": "https://developers.plane.so/dev-tools/mcp-server",
+  "reviewedTools": {
+    "reviewedAt": "2026-12-23",
+    "sourceUrl": "https://developers.plane.so/dev-tools/mcp-server-tools",
+    "read": [
+      "get_pql_reference",
+      "workitem_activity"
+    ],
+    "write": [
+      "workitem_subscriber",
+      "workspace"
+    ],
+    "destructive": [
+      "collection",
+      "customer",
+      "customer_property",
+      "customer_request",
+      "cycle",
+      "dashboard",
+      "initiative",
+      "intake",
+      "label",
+      "member",
+      "milestone",
+      "module",
+      "page",
+      "project",
+      "project_estimate",
+      "release",
+      "release_label",
+      "release_tag",
+      "state",
+      "template",
+      "view",
+      "work_log",
+      "workitem",
+      "workitem_attachment",
+      "workitem_comment",
+      "workitem_link",
+      "workitem_property",
+      "workitem_relation",
+      "workitem_type"
+    ],
+    "unlisted": "destructive",
+    "quarantineNewEntries": true
+  },
+  "methods": [
+    {
+      "key": "mcp-oauth",
+      "label": "Sign in with Plane",
+      "transport": "mcp_remote",
+      "auth": "oauth",
+      "ownershipModes": [
+        "dcr"
+      ],
+      "whenToUse": "Use the provider-hosted connection for the quickest setup.",
+      "defaults": {
+        "serverUrl": "https://mcp.plane.so/http/mcp",
+        "scopesHint": [
+          "read",
+          "write"
+        ]
+      },
+      "guidanceMd": "Sign in to Plane Cloud and choose the workspace agents should use. The connection stays bound to that workspace. Paperclip registers its own OAuth client, so no developer-console setup is needed. For a self-hosted Plane, choose one of the self-hosted options.",
+      "warnings": [
+        "Plane accepts browser sign-in only from redirect addresses it allows. If Plane rejects the redirect address, use an access token instead.",
+        "Each Plane tool combines several actions. For example, `workitem` can list, create, update, and delete. A Paperclip action policy applies to the whole tool.",
+        "Plane plan and role limits apply. Some tools, such as time tracking, customers, and initiatives, need a plan that includes the feature."
+      ],
+      "consoleLinks": {
+        "docs": "https://developers.plane.so/dev-tools/mcp-server"
+      },
+      "riskTier": "S3"
+    },
+    {
+      "key": "mcp-api-key",
+      "label": "Use an access token",
+      "transport": "mcp_remote",
+      "auth": "api_key",
+      "ownershipModes": [
+        "customer"
+      ],
+      "whenToUse": "Use a Plane access token when browser sign-in is not suitable.",
+      "defaults": {
+        "serverUrl": "https://mcp.plane.so/http/api-key/mcp"
+      },
+      "tenantFields": [
+        {
+          "key": "workspaceSlug",
+          "label": "Workspace slug",
+          "type": "text",
+          "required": true,
+          "placeholder": "my-team",
+          "helperMd": "Copy the slug from your Plane URL: app.plane.so/**my-team**/.",
+          "validation": {
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 128
+          },
+          "transport": {
+            "location": "header",
+            "name": "x-workspace-slug"
+          }
+        }
+      ],
+      "credentialFields": [
+        {
+          "key": "authorization",
+          "label": "Plane access token",
+          "type": "password",
+          "required": true,
+          "secret": true,
+          "placeholder": "Paste your Plane access token",
+          "helperMd": "In Plane, create a personal access token under Profile Settings → Personal Access Tokens, or a workspace access token under Workspace Settings → Access Tokens. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
+        }
+      ],
+      "keyPlacement": {
+        "location": "header",
+        "name": "Authorization",
+        "prefix": "Bearer "
+      },
+      "guidanceMd": "Enter your Plane Cloud workspace slug and an access token. For a self-hosted Plane, choose one of the self-hosted options.",
+      "warnings": [
+        "Each Plane tool combines several actions. For example, `workitem` can list, create, update, and delete. A Paperclip action policy applies to the whole tool.",
+        "Plane plan and role limits apply. Some tools, such as time tracking, customers, and initiatives, need a plan that includes the feature."
+      ],
+      "consoleLinks": {
+        "docs": "https://developers.plane.so/dev-tools/mcp-server"
+      },
+      "riskTier": "S3"
+    },
+    {
+      "key": "rest-self-hosted",
+      "label": "Self-hosted Plane",
+      "transport": "rest_api",
+      "auth": "api_key",
+      "ownershipModes": [
+        "customer"
+      ],
+      "whenToUse": "Use for a self-hosted Plane of any edition, including Community. Agents get a focused set of project and work item actions.",
+      "defaults": {
+        "serverUrl": "https://api.plane.so"
+      },
+      "tenantFields": [
+        {
+          "key": "instanceUrl",
+          "label": "Plane URL",
+          "type": "text",
+          "required": true,
+          "placeholder": "https://plane.example.com",
+          "helperMd": "The address you open Plane at, with no path. Include the port if it has one. The Paperclip server must be able to reach it.",
+          "validation": {
+            "pattern": "^https?://[^\\s/?#@\\\\]+/?$",
+            "maxLength": 300
+          }
+        },
+        {
+          "key": "workspaceSlug",
+          "label": "Workspace slug",
+          "type": "text",
+          "required": true,
+          "placeholder": "my-team",
+          "helperMd": "Copy the slug from your Plane URL: plane.example.com/**my-team**/.",
+          "validation": {
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 128
+          }
+        }
+      ],
+      "credentialFields": [
+        {
+          "key": "authorization",
+          "label": "Plane access token",
+          "type": "password",
+          "required": true,
+          "secret": true,
+          "placeholder": "Paste your Plane access token",
+          "helperMd": "In Plane, open your profile settings and create a personal access token. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
+        }
+      ],
+      "keyPlacement": {
+        "location": "header",
+        "name": "Authorization",
+        "prefix": "Bearer "
+      },
+      "guidanceMd": "Enter your Plane URL, workspace slug, and an access token. Paperclip calls Plane's REST API directly, so you do not need to run an MCP server. Agents get 15 reviewed actions: read projects, members, states, labels, cycles, modules, work items, and comments; create and update work items; comment; and add work items to cycles and modules. There is no delete action.",
+      "warnings": [
+        "Requires Plane v1.1.0 or later.",
+        "With an http:// address, the access token and your Plane data cross the network unencrypted. Use https:// unless the network is trusted.",
+        "A Paperclip deployment that is open to the public internet cannot connect to a private network address."
+      ],
+      "consoleLinks": {
+        "docs": "https://developers.plane.so/api-reference/introduction"
+      },
+      "riskTier": "S3"
+    },
+    {
+      "key": "mcp-self-hosted",
+      "label": "Self-hosted Plane MCP server",
+      "transport": "mcp_remote",
+      "auth": "api_key",
+      "ownershipModes": [
+        "customer"
+      ],
+      "whenToUse": "Use for a self-hosted commercial edition of Plane with its built-in MCP server turned on. Agents get Plane's full tool set.",
+      "defaults": {
+        "serverUrlTemplate": "https://{host}/mcp/http/api-key/mcp"
+      },
+      "tenantFields": [
+        {
+          "key": "host",
+          "label": "Plane domain",
+          "type": "text",
+          "required": true,
+          "placeholder": "plane.example.com",
+          "helperMd": "The domain you open Plane at, without https:// or a path.",
+          "validation": {
+            "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
+            "maxLength": 253
+          }
+        },
+        {
+          "key": "workspaceSlug",
+          "label": "Workspace slug",
+          "type": "text",
+          "required": true,
+          "placeholder": "my-team",
+          "helperMd": "Copy the slug from your Plane URL: plane.example.com/**my-team**/.",
+          "validation": {
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 128
+          },
+          "transport": {
+            "location": "header",
+            "name": "x-workspace-slug"
+          }
+        }
+      ],
+      "credentialFields": [
+        {
+          "key": "authorization",
+          "label": "Plane access token",
+          "type": "password",
+          "required": true,
+          "secret": true,
+          "placeholder": "Paste your Plane access token",
+          "helperMd": "In Plane, open your profile settings and create a personal access token. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
+        }
+      ],
+      "keyPlacement": {
+        "location": "header",
+        "name": "Authorization",
+        "prefix": "Bearer "
+      },
+      "guidanceMd": "Your Plane administrator must first turn on the MCP server that ships with Plane's commercial editions (Docker Compose from Plane v4.1.0, or Helm chart 3.9.0 or later). Then enter your Plane domain, workspace slug, and an access token. The Community edition has no built-in MCP server; use **Self-hosted Plane** instead.",
+      "warnings": [
+        "Plane must be served over HTTPS on the standard port.",
+        "Each Plane tool combines several actions. For example, `workitem` can list, create, update, and delete. A Paperclip action policy applies to the whole tool.",
+        "Plane plan and role limits apply. Some tools, such as time tracking, customers, and initiatives, need a plan that includes the feature."
+      ],
+      "consoleLinks": {
+        "docs": "https://developers.plane.so/dev-tools/mcp-server"
+      },
+      "riskTier": "S3"
+    }
+  ]
+}

@@ -1010,7 +1010,7 @@ describe("AppDefinition catalog", () => {
       "similarweb",
       "xero",
     ]);
-    expect(APP_STORE_DEFINITIONS).toHaveLength(334);
+    expect(APP_STORE_DEFINITIONS).toHaveLength(335);
     const connectableSlugs = new Set(
       CONNECTABLE_APP_DEFINITIONS.map((entry) => entry.slug),
     );
@@ -1661,6 +1661,11 @@ describe("AppDefinition catalog", () => {
       "nhost:rest-api-key:region",
       "nhost:rest-api-key:subdomain",
       "onesignal:rest-api-key:appId",
+      "plane:mcp-api-key:workspaceSlug",
+      "plane:mcp-self-hosted:host",
+      "plane:mcp-self-hosted:workspaceSlug",
+      "plane:rest-self-hosted:instanceUrl",
+      "plane:rest-self-hosted:workspaceSlug",
       "plausible:plausible-api-key:siteId",
       "shopify:storefront-mcp:storeDomain",
       "shopify:ucp-commerce:storeDomain",
@@ -6770,6 +6775,66 @@ it("includes Supermetrics as a hosted MCP OAuth DCR and API key connector", () =
   expect(app!.reviewedTools?.read).toHaveLength(18);
   expect(app!.reviewedTools?.write).toHaveLength(12);
   expect(app!.agentInstructions?.id).toBe("supermetrics-default-v1");
+});
+
+it("connects Plane's hosted MCP server with browser sign-in or an access token", () => {
+  const app = APP_STORE_DEFINITIONS.find((entry) => entry.slug === "plane");
+  expect(app).toBeDefined();
+  expect(app!.categories).toEqual(["productivity"]);
+  expect(app!.branding).toEqual({
+    logoUrl: "/brands/apps/plane.svg",
+    darkLogoUrl: "/brands/apps/plane-dark.svg",
+  });
+  expect(app!.methods.map((method) => method.key)).toEqual([
+    "mcp-oauth", "mcp-api-key", "rest-self-hosted", "mcp-self-hosted",
+  ]);
+  const [oauth, apiKey] = app!.methods;
+  expect(oauth).toMatchObject({
+    transport: "mcp_remote",
+    auth: "oauth",
+    // Plane's MCP server is its own authorization server, so a client from
+    // Plane's developer console cannot be used here.
+    ownershipModes: ["dcr"],
+    defaults: { serverUrl: "https://mcp.plane.so/http/mcp", scopesHint: ["read", "write"] },
+  });
+  expect(apiKey).toMatchObject({
+    transport: "mcp_remote",
+    auth: "api_key",
+    ownershipModes: ["customer"],
+    defaults: { serverUrl: "https://mcp.plane.so/http/api-key/mcp" },
+    keyPlacement: { location: "header", name: "Authorization", prefix: "Bearer " },
+  });
+  expect(apiKey!.tenantFields).toEqual([
+    expect.objectContaining({
+      key: "workspaceSlug",
+      required: true,
+      transport: { location: "header", name: "x-workspace-slug" },
+    }),
+  ]);
+  expect(recommendedDefaultsForApp(app!)).toEqual({ access: "all_agents", askFirstRiskLevels: [] });
+});
+
+it("connects a self-hosted Plane through its REST API or its built-in MCP server", () => {
+  const app = APP_STORE_DEFINITIONS.find((entry) => entry.slug === "plane")!;
+  const method = (key: string) => app.methods.find((candidate) => candidate.key === key)!;
+  const pattern = (key: string, field: string) =>
+    new RegExp(method(key).tenantFields!.find((candidate) => candidate.key === field)!.validation!.pattern!);
+
+  expect(method("rest-self-hosted")).toMatchObject({ transport: "rest_api", auth: "api_key", ownershipModes: ["customer"] });
+  const instanceUrl = pattern("rest-self-hosted", "instanceUrl");
+  for (const value of ["https://plane.example.com", "http://10.0.0.5:8080/"]) expect(value).toMatch(instanceUrl);
+  for (const value of ["plane.example.com", "https://plane.example.com/acme", "https://user@plane.example.com", "ftp://plane.example.com"]) {
+    expect(value).not.toMatch(instanceUrl);
+  }
+
+  const builtIn = method("mcp-self-hosted");
+  expect(builtIn).toMatchObject({ transport: "mcp_remote", auth: "api_key", ownershipModes: ["customer"] });
+  expect(resolveConnectionMethodServerUrl(builtIn, { host: "plane.example.com", workspaceSlug: "acme" }))
+    .toBe("https://plane.example.com/mcp/http/api-key/mcp");
+  const host = pattern("mcp-self-hosted", "host");
+  for (const value of ["https://plane.example.com", "plane.example.com/x", "plane.example.com:8080", "plane.example.com."]) {
+    expect(value).not.toMatch(host);
+  }
 });
 
 it("assigns at least one discovery category to every store-visible app definition", () => {

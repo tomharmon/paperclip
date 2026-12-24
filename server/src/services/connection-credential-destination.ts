@@ -53,7 +53,7 @@ function originOf(value: unknown): string | undefined {
 
 /** Method settings that a connector or URL template turns into a host. */
 const HOST_SETTINGS = [
-  "clusterHost", "contentEndpoint", "deployment", "endpointRegion", "metro", "projectHost", "region", "site", "stack",
+  "clusterHost", "contentEndpoint", "deployment", "endpointRegion", "instanceUrl", "metro", "projectHost", "region", "site", "stack",
   "storeDomain", "subdomain", "workspace", "zone",
 ];
 

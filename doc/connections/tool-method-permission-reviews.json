@@ -5248,6 +5248,80 @@
       "liveProof": "verified"
     },
     {
+      "app": "plane",
+      "method": "mcp-api-key",
+      "auth": "api_key",
+      "policy": "provider-key",
+      "requestedScopes": [],
+      "capability": "provider-controlled",
+      "supportedActions": "List, search, create, update, archive, and delete Plane work items, comments, links, attachments, relations, and time logs; manage projects, cycles, modules, milestones, initiatives, releases, pages, views, dashboards, customers, states, labels, and members, within the user's Plane role and plan. 33 reviewed tools: 2 read, 2 write, 29 destructive, because most tools include a delete action.",
+      "evidence": [
+        "https://developers.plane.so/dev-tools/mcp-server",
+        "https://developers.plane.so/dev-tools/mcp-server-tools",
+        "https://github.com/makeplane/plane-mcp-server"
+      ],
+      "reviewedAt": "2026-12-23",
+      "liveProof": "not-run (protocol-only probe 2026-12-23: unauthenticated initialize on https://mcp.plane.so/http/api-key/mcp returned 401 with WWW-Authenticate: Bearer; no Plane access token was used)",
+      "keyPermissions": "In Plane, create a personal access token under Profile Settings → Personal Access Tokens, or a workspace access token under Workspace Settings → Access Tokens. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
+    },
+    {
+      "app": "plane",
+      "method": "mcp-oauth",
+      "auth": "oauth",
+      "policy": "explicit",
+      "requestedScopes": [
+        "read",
+        "write"
+      ],
+      "capability": "write",
+      "supportedActions": "List, search, create, update, archive, and delete Plane work items, comments, links, attachments, relations, and time logs; manage projects, cycles, modules, milestones, initiatives, releases, pages, views, dashboards, customers, states, labels, and members, within the user's Plane role and plan. 33 reviewed tools: 2 read, 2 write, 29 destructive, because most tools include a delete action. Access is limited to the workspace chosen during sign-in.",
+      "evidence": [
+        "https://developers.plane.so/dev-tools/mcp-server",
+        "https://developers.plane.so/dev-tools/mcp-server-tools",
+        "https://mcp.plane.so/.well-known/oauth-protected-resource/http/mcp",
+        "https://mcp.plane.so/.well-known/oauth-authorization-server/http"
+      ],
+      "reviewedAt": "2026-12-23",
+      "liveProof": "not-run (protocol-only probe 2026-12-23: unauthenticated initialize on https://mcp.plane.so/http/mcp returned 401 with RFC 9728 resource metadata; RFC 8414 metadata advertises a DCR registration_endpoint, PKCE S256, scopes read and write, and token endpoint methods client_secret_post and client_secret_basic, with no CIMD support. DCR registration and interactive sign-in were not run)"
+    },
+    {
+      "app": "plane",
+      "method": "mcp-self-hosted",
+      "auth": "api_key",
+      "policy": "provider-key",
+      "requestedScopes": [],
+      "capability": "provider-controlled",
+      "supportedActions": "The same tool set and reviewed risk levels as the Plane Cloud MCP methods, served by the MCP server built into a self-hosted commercial edition of Plane, within the token owner's role and plan.",
+      "providerRestrictions": "Commercial editions only, with the MCP server turned on by an administrator. The Community edition has no built-in MCP server.",
+      "evidence": [
+        "https://developers.plane.so/dev-tools/mcp-server",
+        "https://developers.plane.so/dev-tools/mcp-server-tools",
+        "https://github.com/makeplane/plane-mcp-server"
+      ],
+      "reviewedAt": "2026-12-23",
+      "liveProof": "not-run (reviewed against Plane's documentation; no commercial self-hosted instance was available)",
+      "keyPermissions": "In Plane, open your profile settings and create a personal access token. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
+    },
+    {
+      "app": "plane",
+      "method": "rest-self-hosted",
+      "auth": "api_key",
+      "policy": "provider-key",
+      "requestedScopes": [],
+      "capability": "write",
+      "supportedActions": "Read projects, workspace members, states, labels, cycles, modules, work items, and comments; search work items; create and update work items; add comments; add work items to cycles and modules. 15 reviewed tools: 10 read, 5 write. No delete, project administration, or member administration.",
+      "providerRestrictions": "Plane v1.1.0 or later. Every request stays inside the workspace set at setup.",
+      "evidence": [
+        "https://developers.plane.so/api-reference/introduction",
+        "https://github.com/makeplane/plane/tree/v1.5.3/apps/api/plane/api",
+        "https://github.com/makeplane/plane/tree/v1.1.0/apps/api/plane/api/urls"
+      ],
+      "reviewedAt": "2026-12-23",
+      "liveProof": "read-write-verified",
+      "evidenceLimit": "2026-12-24: the adapter ran all 15 actions against a disposable Plane Community v1.5.3 API with synthetic data, through the guarded network client. Paging, cleared fields, skipped work item ids, an invalid token, a wrong workspace, a non-member, a missing item, invalid dates, and the 429 Retry-After were also checked. Paperclip setup and the tool gateway were tested against a local stand-in server, not against Plane. Token expiry, reconnect, other Plane versions, and commercial editions were not run.",
+      "keyPermissions": "In Plane, open your profile settings and create a personal access token. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
+    },
+    {
       "app": "planetscale",
       "method": "mcp-insights-only",
       "auth": "oauth",
