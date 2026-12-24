@@ -76,8 +76,12 @@ jobs:
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
-          target: production
-          build-args: PAPERCLIP_BUILD_COMMIT=${{ github.sha }}
+          # The cloud target adds prebuilt sandbox provider plugins. An image
+          # with a read-only root filesystem cannot build them at install time.
+          target: cloud
+          build-args: |
+            PAPERCLIP_BUILD_COMMIT=${{ github.sha }}
+            CLOUD_BUNDLED_PLUGINS=boxd
           cache-from: type=registry,ref=ghcr.io/paperclipai/paperclip:buildcache-${{ matrix.arch }}
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) }}
 
