@@ -36,18 +36,24 @@ const sdk = vi.hoisted(() => {
       remove: vi.fn(),
       mkdir: vi.fn(),
     },
+    proxies: {
+      setPort: vi.fn(),
+      setAuth: vi.fn(),
+    },
   };
-  const constructed: Array<{ apiKey?: string }> = [];
+  const machineTokens = { create: vi.fn() };
+  const constructed: Array<{ apiKey?: string; region?: string }> = [];
   const close = vi.fn().mockResolvedValue(undefined);
   class Boxd {
     machines = machines;
+    machineTokens = machineTokens;
     close = close;
 
     constructor(options: { apiKey?: string }) {
       constructed.push(options);
     }
   }
-  return { Boxd, BoxdError, NotFoundError, ConflictError, AgentOutdatedError, FilesystemError, machines, constructed, close };
+  return { Boxd, BoxdError, NotFoundError, ConflictError, AgentOutdatedError, FilesystemError, machines, machineTokens, constructed, close };
 });
 
 vi.mock("@boxd-sh/sdk", () => ({
@@ -59,14 +65,16 @@ vi.mock("@boxd-sh/sdk", () => ({
   FilesystemError: sdk.FilesystemError,
 }));
 
+import manifest from "./manifest.js";
 import plugin from "./plugin.js";
 
-const { machines } = sdk;
+const { machines, machineTokens } = sdk;
 const hooks = plugin.definition;
 const base = { driverKey: "boxd", companyId: "company-1", environmentId: "env-12345678abc" };
 
 function machine(overrides: Partial<{ id: string; name: string; status: string }> = {}) {
-  return { id: "vm-1", name: "paperclip-env12345-run12345-abcd", status: "running", ...overrides };
+  const access = { url: "https://paperclip-env12345-run12345-abcd.boxd.sh" };
+  return { id: "vm-1", name: "paperclip-env12345-run12345-abcd", status: "running", access, ...overrides };
 }
 
 function execOk(stdout = "", stderr = "", exitCode = 0) {
@@ -96,6 +104,9 @@ describe("boxd sandbox provider plugin", () => {
     machines.fs.write.mockResolvedValue({ size: 8 });
     machines.fs.remove.mockResolvedValue(undefined);
     machines.fs.mkdir.mockResolvedValue(undefined);
+    machines.proxies.setPort.mockResolvedValue(undefined);
+    machines.proxies.setAuth.mockResolvedValue({ auth: true, authSetting: "on", authSource: "proxy" });
+    machineTokens.create.mockResolvedValue({ token: "bxdm_secret", id: "token-1", expiresAt: new Date(), machineIds: ["vm-1"] });
   });
 
   it("declares environment lifecycle handlers", async () => {
@@ -117,13 +128,14 @@ describe("boxd sandbox provider plugin", () => {
   it("normalizes config", async () => {
     const result = await hooks.onEnvironmentValidateConfig?.({
       driverKey: "boxd",
-      config: { apiKey: "  bxd_test  ", org: " acme ", vcpu: "4", namePrefix: "My Paperclip!", timeoutMs: "450000.9", reuseLease: true },
+      config: { apiKey: "  bxd_test  ", org: " acme ", region: " NYC ", vcpu: "4", namePrefix: "My Paperclip!", timeoutMs: "450000.9", reuseLease: true },
     });
     expect(result).toEqual({
       ok: true,
       normalizedConfig: {
         apiKey: "bxd_test",
         org: "acme",
+        region: "nyc",
         snapshot: null,
         vcpu: 4,
         namePrefix: "my-paperclip",
@@ -179,6 +191,7 @@ describe("boxd sandbox provider plugin", () => {
         sandboxName: "paperclip-env12345-run12345-abcd",
         url: "https://paperclip-env12345-run12345-abcd.boxd.sh",
         org: "acme",
+        region: null,
         snapshot: null,
         shellCommand: "bash",
         remoteCwd: "/home/boxd/paperclip-workspace",
@@ -290,6 +303,45 @@ describe("boxd sandbox provider plugin", () => {
     await hooks.onEnvironmentExecute?.({ ...base, config, lease: lease(), command: "true" });
     await hooks.onEnvironmentDestroyLease?.({ ...base, config, providerLeaseId: "vm-1" });
     expect(sdk.constructed).toEqual([{ apiKey: "bxd_test" }]);
+  });
+
+  it("creates the machine in the configured region and records it on the lease", async () => {
+    const url = "https://paperclip-env12345-run12345-abcd.nyc.boxd.sh";
+    machines.create.mockResolvedValue({ ...machine(), access: { url } });
+    const result = await hooks.onEnvironmentAcquireLease?.({ ...base, runId: "run-1", config: { apiKey: "bxd_test", region: "nyc" } });
+    expect(sdk.constructed).toEqual([{ apiKey: "bxd_test", region: "nyc" }]);
+    expect(result?.metadata).toMatchObject({ region: "nyc", url });
+  });
+
+  it.each([["nyc", null], [null, "nyc"]])("keeps looking for a machine in its lease's region (%s) after the setting changes to %s", async (leased, configured) => {
+    const params = { ...base, config: { apiKey: "bxd_test", region: configured }, providerLeaseId: "vm-1", leaseMetadata: { region: leased } };
+    const held = { ...base, config: params.config, lease: lease({ region: leased }) };
+    const calls: Array<() => unknown> = [
+      () => hooks.onEnvironmentResumeLease!(params),
+      () => hooks.onEnvironmentReleaseLease!(params),
+      () => hooks.onEnvironmentStopLease!(params),
+      () => hooks.onEnvironmentDestroyLease!(params),
+      () => hooks.onEnvironmentInspectLease!(params),
+      () => hooks.onEnvironmentRealizeWorkspace!({ ...held, workspace: {} } as never),
+      () => hooks.onEnvironmentExecute!({ ...held, command: "true" }),
+      () => hooks.onEnvironmentRunnerIngressEndpoint!({ ...held, port: 43_127, path: "/api/runner/v1/connect/run-1" }).catch(() => undefined),
+    ];
+    for (const call of calls) {
+      await hooks.onShutdown?.();
+      sdk.constructed.length = 0;
+      await call();
+      expect(sdk.constructed).toEqual([{ apiKey: "bxd_test", ...(leased ? { region: leased } : {}) }]);
+    }
+  });
+
+  it("does not report a failed creation as deleted after the region changes", async () => {
+    machines.waitUntilReady.mockRejectedValue(new sdk.BoxdError("not ready", 4));
+    machines.delete.mockRejectedValue(new sdk.BoxdError("unavailable", 14));
+    const error = await hooks.onEnvironmentAcquireLease?.({ ...base, runId: "run-1", config: { apiKey: "bxd_test", region: "nyc" } })
+      .catch((caught: unknown) => caught) as PluginEnvironmentCreationCleanupError;
+    await expect(hooks.onEnvironmentDestroyLease?.({
+      ...base, config: { apiKey: "bxd_test" }, providerLeaseId: "vm-1", leaseMetadata: { failedCreateCleanup: error.cleanup },
+    })).rejects.toThrow("does not match");
   });
 
   it("executes through a login shell with quoted env, cwd and timeout", async () => {
@@ -482,5 +534,78 @@ describe("boxd sandbox provider plugin", () => {
     machines.create.mockRejectedValue(new sdk.BoxdError("quota exceeded", 8));
     const result = await hooks.onEnvironmentProbe?.({ ...base, config: { apiKey: "bxd_test" } });
     expect(result).toMatchObject({ ok: false, summary: "boxd environment probe failed.", metadata: { error: "quota exceeded" } });
+  });
+
+  describe("runner ingress", () => {
+    const runnerPath = "/api/runner/v1/connect/run-1";
+    const request = { ...base, config: { apiKey: "bxd_test" }, lease: lease(), port: 43_127, path: runnerPath };
+    const url = "https://paperclip-env12345-run12345-abcd.nyc.boxd.sh";
+
+    beforeEach(() => {
+      machines.get.mockResolvedValue({ ...machine(), access: { url } });
+    });
+
+    it("advertises the capability its worker implements", () => {
+      expect(manifest.environmentDrivers?.[0]?.sandboxCapabilities).toEqual({
+        reusableLeases: true,
+        runnerWebSocketIngress: true,
+      });
+    });
+
+    it("returns an endpoint that needs a token for this machine only", async () => {
+      const endpoint = await hooks.onEnvironmentRunnerIngressEndpoint!(request);
+      expect(endpoint).toEqual({
+        kind: "authenticated_websocket",
+        websocketUrl: `wss://paperclip-env12345-run12345-abcd.nyc.boxd.sh${runnerPath}`,
+        secretHeaders: [{ name: "Authorization", value: "Bearer bxdm_secret" }],
+        generation: "vm-1",
+      });
+      expect(machineTokens.create).toHaveBeenCalledWith({ machines: ["vm-1"], expiresIn: 86_400 });
+      expect(machines.proxies.setPort).toHaveBeenCalledWith("vm-1", 43_127);
+    });
+
+    it("requires a sign-in before it opens the runner port", async () => {
+      await hooks.onEnvironmentRunnerIngressEndpoint!(request);
+      expect(machines.proxies.setAuth).toHaveBeenCalledWith("vm-1", "on");
+      expect(machines.proxies.setAuth.mock.invocationCallOrder[0])
+        .toBeLessThan(machines.proxies.setPort.mock.invocationCallOrder[0]!);
+    });
+
+    it("never opens the runner port when the sign-in is not enforced", async () => {
+      machines.proxies.setAuth.mockResolvedValue({ auth: false, authSetting: "on", authSource: "proxy" });
+      await expect(hooks.onEnvironmentRunnerIngressEndpoint!(request)).rejects.toThrow("sign-in");
+      machines.proxies.setAuth.mockRejectedValue(new sdk.BoxdError("unsupported"));
+      await expect(hooks.onEnvironmentRunnerIngressEndpoint!(request)).rejects.toThrow("unsupported");
+      expect(machines.proxies.setPort).not.toHaveBeenCalled();
+      expect(machineTokens.create).not.toHaveBeenCalled();
+    });
+
+    it("mints a new token on refresh and keeps the generation", async () => {
+      const first = await hooks.onEnvironmentRunnerIngressEndpoint!(request);
+      machineTokens.create.mockResolvedValue({ token: "bxdm_next", id: "token-2", expiresAt: new Date(), machineIds: ["vm-1"] });
+      const second = await hooks.onEnvironmentRunnerIngressEndpoint!(request);
+      expect(second.secretHeaders).toEqual([{ name: "Authorization", value: "Bearer bxdm_next" }]);
+      expect(second.generation).toBe(first.generation);
+    });
+
+    it("wakes a suspended machine first", async () => {
+      machines.get.mockResolvedValue({ ...machine({ status: "suspended" }), access: { url } });
+      await hooks.onEnvironmentRunnerIngressEndpoint!(request);
+      expect(machines.resume).toHaveBeenCalledWith("vm-1");
+      expect(machines.waitUntilReady).toHaveBeenCalled();
+    });
+
+    it("rejects another port, an unsafe path, a missing lease and an unexpected URL", async () => {
+      await expect(hooks.onEnvironmentRunnerIngressEndpoint!({ ...request, port: 22 })).rejects.toThrow("43127");
+      for (const path of ["/", `${runnerPath}/x`, `${runnerPath}?a=1`, `${runnerPath}#a`]) {
+        await expect(hooks.onEnvironmentRunnerIngressEndpoint!({ ...request, path })).rejects.toThrow("path");
+      }
+      await expect(hooks.onEnvironmentRunnerIngressEndpoint!({ ...request, lease: { providerLeaseId: null } }))
+        .rejects.toThrow("lease");
+      expect(machines.get).not.toHaveBeenCalled();
+      machines.get.mockResolvedValue({ ...machine(), access: { url: "http://example.test" } });
+      await expect(hooks.onEnvironmentRunnerIngressEndpoint!(request)).rejects.toThrow("invalid machine URL");
+      expect(machineTokens.create).not.toHaveBeenCalled();
+    });
   });
 });
