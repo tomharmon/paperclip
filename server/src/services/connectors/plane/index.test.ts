@@ -164,7 +164,7 @@ describe("Plane self-hosted REST connector", () => {
   });
 
   it.each([
-    [301, 502, /https:\/\//], [400, 400, /rejected the request/], [401, 401, /access token/], [403, 403, /workspace slug/],
+    [301, 502, /https:\/\//], [400, 400, /rejected the request/], [401, 401, /access token/], [403, 403, /access token is valid.*workspace slug/],
     [404, 404, /v1\.1\.0/], [429, 429, /Wait/], [500, 502, /HTTP 500/],
   ])("explains HTTP %i without echoing Plane's body", async (upstream, status, message) => {
     const { api } = client(() => new Response(`secret ${TOKEN}`, { status: upstream }));

@@ -5317,7 +5317,8 @@
         "https://github.com/makeplane/plane/tree/v1.1.0/apps/api/plane/api/urls"
       ],
       "reviewedAt": "2026-12-23",
-      "liveProof": "not-run (request and response shapes reviewed against the Plane v1.5.3 source; no self-hosted instance was available)",
+      "liveProof": "read-write-verified",
+      "evidenceLimit": "2026-12-24: the adapter ran all 15 actions against a disposable Plane Community v1.5.3 API with synthetic data, through the guarded network client. Paging, cleared fields, skipped work item ids, an invalid token, a wrong workspace, a non-member, a missing item, invalid dates, and the 429 Retry-After were also checked. Paperclip setup and the tool gateway were tested against a local stand-in server, not against Plane. Token expiry, reconnect, other Plane versions, and commercial editions were not run.",
       "keyPermissions": "In Plane, open your profile settings and create a personal access token. The token acts with its owner's role, so use the lowest role that covers the actions you intend to allow."
     },
     {

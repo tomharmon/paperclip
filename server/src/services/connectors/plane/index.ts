@@ -93,7 +93,8 @@ function planeHttpError(status: number, retryAfter: number | undefined): HttpErr
     return failure(502, "plane_redirected", "Plane redirected this request, and Paperclip did not follow it. Add Plane again with the final address, for example https:// instead of http://.");
   }
   if (status === 401) return failure(401, "plane_unauthorized", "Plane rejected the access token. Reconnect Plane with a valid, unexpired token.");
-  if (status === 403) return failure(403, "plane_forbidden", "Plane denied this request. Check the workspace slug, and the role of the token's owner in that workspace and project.");
+  // Plane also answers an unknown or expired token with 403.
+  if (status === 403) return failure(403, "plane_forbidden", "Plane denied this request. Check that the access token is valid, that the workspace slug is right, and that the token's owner has access to that workspace and project.");
   if (status === 404) return failure(404, "plane_not_found", "Plane could not find this. Check the ids. This connection needs Plane v1.1.0 or later.");
   if (status === 429) {
     return retryAfter === undefined
