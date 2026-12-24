@@ -22,6 +22,8 @@ import type {
   PluginEnvironmentRealizeWorkspaceResult,
   PluginEnvironmentReleaseLeaseParams,
   PluginEnvironmentResumeLeaseParams,
+  PluginEnvironmentRunnerIngressEndpoint,
+  PluginEnvironmentRunnerIngressEndpointParams,
   PluginEnvironmentTerminationReceipt,
   PluginEnvironmentValidateConfigParams,
   PluginEnvironmentValidationResult,
@@ -30,6 +32,7 @@ import type {
 interface BoxdDriverConfig {
   apiKey: string | null;
   org: string | null;
+  region: string | null;
   snapshot: string | null;
   vcpu: number | null;
   namePrefix: string;
@@ -43,6 +46,11 @@ const STATE_CONFIRM_TIMEOUT_MS = 60_000;
 const STATE_POLL_INTERVAL_MS = 250;
 const EXPIRY_MARGIN_SECONDS = 5;
 const PROBE_DELETE_AFTER_SECONDS = 900;
+const RUNNER_INGRESS_PORT = 43_127;
+const RUNNER_INGRESS_PATH = /^\/api\/runner\/v1\/connect\/[^/?#]+$/;
+// The longest life boxd gives a machine token. The host asks for a new endpoint
+// when boxd refuses a token.
+const RUNNER_INGRESS_TOKEN_SECONDS = 86_400;
 const STDIN_MODE = 0o600;
 const CREATION_CLEANUP_SCHEMA = "paperclip/environment-creation-cleanup/v1";
 const CLEANUP_IDENTIFIER = /^[a-zA-Z0-9_-]{1,200}$/;
@@ -78,12 +86,20 @@ function parseDriverConfig(raw: Record<string, unknown>): BoxdDriverConfig {
   return {
     apiKey: parseOptionalString(raw.apiKey),
     org: parseOptionalString(raw.org),
+    region: parseOptionalString(raw.region)?.toLowerCase() ?? null,
     snapshot: parseOptionalString(raw.snapshot),
     vcpu: parseOptionalInteger(raw.vcpu),
     namePrefix: normalizeNamePrefix(parseOptionalString(raw.namePrefix)),
     timeoutMs: Number.isFinite(timeoutMs) ? Math.trunc(timeoutMs) : DEFAULT_TIMEOUT_MS,
     reuseLease: raw.reuseLease === true,
   };
+}
+
+// A machine stays in the region that created it, so its lease decides the region.
+// In another region boxd reports the machine as missing, which reads as deleted.
+function leaseConfig(raw: Record<string, unknown>, metadata: Record<string, unknown> | undefined): BoxdDriverConfig {
+  const config = parseDriverConfig(raw);
+  return metadata && "region" in metadata ? { ...config, region: parseOptionalString(metadata.region) } : config;
 }
 
 function resolveApiKey(config: BoxdDriverConfig): string {
@@ -96,14 +112,16 @@ function resolveApiKey(config: BoxdDriverConfig): string {
 }
 
 function accountFingerprint(config: BoxdDriverConfig): string {
-  return createHash("sha256").update(resolveApiKey(config)).digest("hex");
+  const hash = createHash("sha256").update(resolveApiKey(config));
+  if (config.region) hash.update(`\n${config.region}`);
+  return hash.digest("hex");
 }
 
 function clientFor(config: BoxdDriverConfig): Boxd {
   const cacheKey = accountFingerprint(config);
   let client = clients.get(cacheKey);
   if (!client) {
-    client = new Boxd({ apiKey: resolveApiKey(config) });
+    client = new Boxd({ apiKey: resolveApiKey(config), ...(config.region ? { region: config.region } : {}) });
     clients.set(cacheKey, client);
   }
   return client;
@@ -361,7 +379,7 @@ async function ensureWorkspace(client: Boxd, machineId: string, remoteCwd: strin
 
 function leaseMetadata(input: {
   config: BoxdDriverConfig;
-  machine: Pick<Machine, "id" | "name">;
+  machine: Pick<Machine, "id" | "name" | "access">;
   remoteCwd: string;
   resumedLease: boolean;
 }): Record<string, unknown> {
@@ -370,8 +388,9 @@ function leaseMetadata(input: {
     machineId: input.machine.id,
     machineName: input.machine.name,
     sandboxName: input.machine.name,
-    url: `https://${input.machine.name}.boxd.sh`,
+    url: input.machine.access.url,
     org: input.config.org,
+    region: input.config.region,
     snapshot: input.config.snapshot,
     shellCommand: "bash",
     remoteCwd: input.remoteCwd,
@@ -406,6 +425,16 @@ function buildLoginShellScript(input: {
     'if [ -f "$HOME/.zprofile" ]; then . "$HOME/.zprofile" >/dev/null 2>&1 || true; fi',
     execLine,
   ].join(" && ");
+}
+
+function runnerIngressUrl(machine: Machine, ingressPath: string): string {
+  const url = URL.canParse(machine.access.url) ? new URL(machine.access.url) : null;
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error(`boxd returned an invalid machine URL for ${machine.id}.`);
+  }
+  url.protocol = "wss:";
+  url.pathname = ingressPath;
+  return url.toString();
 }
 
 async function acquireMachine(
@@ -502,6 +531,7 @@ const plugin = definePlugin({
     const configMetadata = {
       provider: "boxd",
       org: config.org,
+      region: config.region,
       snapshot: config.snapshot,
       timeoutMs: config.timeoutMs,
       reuseLease: config.reuseLease,
@@ -563,7 +593,7 @@ const plugin = definePlugin({
   async onEnvironmentResumeLease(
     params: PluginEnvironmentResumeLeaseParams,
   ): Promise<PluginEnvironmentLease> {
-    const config = parseDriverConfig(params.config);
+    const config = leaseConfig(params.config, params.leaseMetadata);
     const client = clientFor(config);
     let machine: Machine;
     try {
@@ -589,7 +619,7 @@ const plugin = definePlugin({
     params: PluginEnvironmentReleaseLeaseParams,
   ): Promise<PluginEnvironmentTerminationReceipt | void> {
     if (!params.providerLeaseId) return;
-    const config = parseDriverConfig(params.config);
+    const config = leaseConfig(params.config, params.leaseMetadata);
     const client = clientFor(config);
     if (params.resourceDisposition === "stop_and_retain") {
       return await stopMachine(client, params.providerLeaseId);
@@ -607,7 +637,7 @@ const plugin = definePlugin({
     if (!params.providerLeaseId) {
       throw new Error("No provider lease ID available to stop.");
     }
-    const config = parseDriverConfig(params.config);
+    const config = leaseConfig(params.config, params.leaseMetadata);
     return await stopMachine(clientFor(config), params.providerLeaseId);
   },
 
@@ -615,7 +645,7 @@ const plugin = definePlugin({
     params: PluginEnvironmentDestroyLeaseParams,
   ): Promise<PluginEnvironmentTerminationReceipt | void> {
     if (!params.providerLeaseId) return;
-    const config = parseDriverConfig(params.config);
+    const config = leaseConfig(params.config, params.leaseMetadata);
     const client = clientFor(config);
     if (params.leaseMetadata?.failedCreateCleanup !== undefined) await checkFailedCreation(client, config, params);
     return await destroyMachine(client, params.providerLeaseId);
@@ -624,7 +654,7 @@ const plugin = definePlugin({
   async onEnvironmentInspectLease(
     params: PluginEnvironmentInspectLeaseParams,
   ): Promise<PluginEnvironmentLeaseObservation> {
-    const config = parseDriverConfig(params.config);
+    const config = leaseConfig(params.config, params.leaseMetadata);
     try {
       const machine = await clientFor(config).machines.get(params.providerLeaseId);
       if (ACTIVE_STATES.has(machine.status)) return { providerLeaseId: params.providerLeaseId, state: "active" };
@@ -640,7 +670,7 @@ const plugin = definePlugin({
   async onEnvironmentRealizeWorkspace(
     params: PluginEnvironmentRealizeWorkspaceParams,
   ): Promise<PluginEnvironmentRealizeWorkspaceResult> {
-    const config = parseDriverConfig(params.config);
+    const config = leaseConfig(params.config, params.lease.metadata);
     const remoteCwd =
       parseOptionalString(params.lease.metadata?.remoteCwd)
       ?? params.workspace.remotePath
@@ -659,6 +689,42 @@ const plugin = definePlugin({
     };
   },
 
+  async onEnvironmentRunnerIngressEndpoint(
+    params: PluginEnvironmentRunnerIngressEndpointParams,
+  ): Promise<PluginEnvironmentRunnerIngressEndpoint> {
+    if (params.port !== RUNNER_INGRESS_PORT) {
+      throw new Error(`boxd runner ingress must use fixed port ${RUNNER_INGRESS_PORT}.`);
+    }
+    if (!RUNNER_INGRESS_PATH.test(params.path)) {
+      throw new Error("boxd runner ingress path is invalid.");
+    }
+    const machineId = params.lease.providerLeaseId;
+    if (!machineId) {
+      throw new Error("boxd runner ingress requires a provider lease id.");
+    }
+    const client = clientFor(leaseConfig(params.config, params.lease.metadata));
+    const machine = await client.machines.get(machineId);
+    if (machine.status !== "running") await wakeMachine(client, machine);
+    const websocketUrl = runnerIngressUrl(machine, params.path);
+    // A machine address is public until it requires a sign-in, so require one
+    // before the address reaches the runner.
+    const { auth } = await client.machines.proxies.setAuth(machineId, "on");
+    if (!auth) {
+      throw new Error(`boxd does not enforce a sign-in on the address of machine ${machineId}.`);
+    }
+    await client.machines.proxies.setPort(machineId, RUNNER_INGRESS_PORT);
+    const { token } = await client.machineTokens.create({
+      machines: [machineId],
+      expiresIn: RUNNER_INGRESS_TOKEN_SECONDS,
+    });
+    return {
+      kind: "authenticated_websocket",
+      websocketUrl,
+      secretHeaders: [{ name: "Authorization", value: `Bearer ${token}` }],
+      generation: machineId,
+    };
+  },
+
   async onEnvironmentExecute(
     params: PluginEnvironmentExecuteParams,
   ): Promise<PluginEnvironmentExecuteResult> {
@@ -672,7 +738,7 @@ const plugin = definePlugin({
       };
     }
 
-    const config = parseDriverConfig(params.config);
+    const config = leaseConfig(params.config, params.lease.metadata);
     const client = clientFor(config);
     const script = buildLoginShellScript({
       command: params.command,

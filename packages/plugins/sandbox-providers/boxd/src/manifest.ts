@@ -1,7 +1,7 @@
 import type { PaperclipPluginManifestV1 } from "@paperclipai/plugin-sdk";
 
 const PLUGIN_ID = "paperclip.boxd-sandbox-provider";
-const PLUGIN_VERSION = "0.1.0";
+const PLUGIN_VERSION = "0.1.1";
 
 const manifest: PaperclipPluginManifestV1 = {
   id: PLUGIN_ID,
@@ -23,7 +23,7 @@ const manifest: PaperclipPluginManifestV1 = {
       displayName: "boxd Machine",
       description:
         "Creates an isolated boxd machine for each run. With reuse on, the machine is suspended after a run and resumed with its disk, memory and processes for the next run.",
-      sandboxCapabilities: { reusableLeases: true },
+      sandboxCapabilities: { reusableLeases: true, runnerWebSocketIngress: true },
       configSchema: {
         type: "object",
         properties: {
@@ -60,9 +60,16 @@ const manifest: PaperclipPluginManifestV1 = {
             "x-paperclip-advanced": true,
             "x-paperclip-group": "Machine",
           },
+          region: {
+            type: "string",
+            description:
+              "Optional boxd region for new machines: `nyc` (New York) or `fra` (Frankfurt). Pick the one closest to your Paperclip server. Leave blank for Frankfurt. A snapshot must be in the same region.",
+            "x-paperclip-advanced": true,
+            "x-paperclip-group": "Machine",
+          },
           namePrefix: {
             type: "string",
-            description: "Prefix for machine names. Machines are reachable at https://<name>.boxd.sh.",
+            description: "Prefix for machine names. A machine is reachable at https://<name>.boxd.sh, or https://<name>.nyc.boxd.sh in New York.",
             default: "paperclip",
             "x-paperclip-advanced": true,
             "x-paperclip-group": "Machine",

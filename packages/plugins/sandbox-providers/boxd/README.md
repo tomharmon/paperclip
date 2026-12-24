@@ -69,13 +69,20 @@ plugin page. Select the `boxd` provider.
   4/16 GB or 8/32 GB. A blank value uses the org default. A snapshot keeps its
   own size.
 - `org`: optional org name or ID. A blank value uses the API key's org.
+- `region`: optional boxd region for new machines: `nyc` (New York) or `fra`
+  (Frankfurt). A blank value uses Frankfurt. The boxd CLI picks the closest
+  region instead, so name the region when you save a snapshot for this
+  environment: a snapshot works only in its own region. After a change, existing
+  leases stay with their machines in the old region.
 - `namePrefix`: machine name prefix, `paperclip` by default.
 - `timeoutMs`: default command timeout, 3600000 ms by default.
 
 The default boxd image is Ubuntu 24.04 with Node 24, `tar`, `git`, Docker,
 Claude Code, Codex and OpenCode on the PATH. It meets
 [the sandbox runtime requirements](../SANDBOX-REQUIREMENTS.md) without a
-setup step. Use a snapshot to add other agent CLIs.
+setup step. Use a snapshot to add other agent CLIs. Paperclip Runner also needs
+its provider pack at `/opt/paperclip-runner/provider-pack`, from the same
+Paperclip release as the server.
 
 The probe creates a machine, prepares the workspace and deletes the machine.
 It uses real boxd resources. The probe machine also has a 15-minute boxd delete
@@ -109,6 +116,14 @@ timer, and a probe whose machine could not be deleted reports a failure.
   cancels active work stops the machine and keeps its disk.
 - `onEnvironmentStopLease` stops the machine and keeps its disk.
   `onEnvironmentInspectLease` reads the machine state and does not change it.
+- Paperclip Runner connects to a machine through the machine's own HTTPS
+  address. The plugin first requires a boxd sign-in on that address, then points
+  it at the runner port (43127). Paperclip sends a boxd token that works for
+  that one machine and lasts 24 hours. boxd removes the token before the request
+  reaches the machine. If boxd does not enforce the sign-in, the plugin stops
+  and does not open the port. The machine's default address is therefore not
+  available for other apps during a run. Use a member API key: boxd does not
+  accept a credential from an org key (`--kind org`) at a machine address.
 - When the host requests a lease expiry, the plugin sets a boxd delete timer
   at or before that time and returns the expiry on the lease.
 - The plugin keeps one SDK client for each API key, so commands do not
@@ -117,9 +132,9 @@ timer, and a probe whose machine could not be deleted reports a failure.
 ## Capability boundaries
 
 Interactive login PTYs, template capture, native file sync, persistent
-sessions, incremental output, duplex channels and runner ingress are not
-advertised. Workspace transfer uses the host's base64-over-exec fallback.
-boxd has one region (EU), amd64 machines only, and no GPUs.
+sessions, incremental output and duplex channels are not advertised. Workspace
+transfer uses the host's base64-over-exec fallback. boxd has amd64 machines
+only, and no GPUs.
 
 ## Opt-in live tests
 

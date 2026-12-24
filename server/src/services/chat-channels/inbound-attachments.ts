@@ -34,7 +34,7 @@ import {
 
 import {
   isAllowedContentType,
-  MAX_ATTACHMENT_BYTES,
+  MAX_BUFFERED_ATTACHMENT_BYTES,
   normalizeContentType,
   normalizeUploadAttachmentContentType,
 } from "../../attachment-types.js";
@@ -44,6 +44,7 @@ import {
   identifyTelegramMedia,
   telegramMediaNeedsIdentification,
 } from "../chat-telegram-media-intake.js";
+import { isTelegramTransientMediaDownloadError } from "./telegram/attachment-failure.js";
 
 import {
   HttpError,
@@ -481,7 +482,7 @@ export function createInboundAttachments(db: Db, options: InboundAttachmentsOpti
           );
         if (
           attachment.size !== undefined &&
-          attachment.size > MAX_ATTACHMENT_BYTES
+          attachment.size > MAX_BUFFERED_ATTACHMENT_BYTES
         ) {
           omit("declared_too_large");
           continue;
@@ -524,7 +525,7 @@ export function createInboundAttachments(db: Db, options: InboundAttachmentsOpti
           omit("empty_download");
           continue;
         }
-        if (body.length > MAX_ATTACHMENT_BYTES) {
+        if (body.length > MAX_BUFFERED_ATTACHMENT_BYTES) {
           omit("downloaded_too_large");
           continue;
         }
@@ -682,6 +683,9 @@ export function createInboundAttachments(db: Db, options: InboundAttachmentsOpti
         )
           throw error;
         if (slackForwardedFile && isSlackTransientLookupError(error)) {
+          throw error;
+        }
+        if (input.endpoint.provider === "telegram" && isTelegramTransientMediaDownloadError(error)) {
           throw error;
         }
         // Use the closed current-input omission vocabulary consumed by native
