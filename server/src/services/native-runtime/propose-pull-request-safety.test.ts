@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -402,6 +402,42 @@ describe("propose-pull-request safety gate and trust policy", () => {
         patch: replacedLink.patch,
       });
       expect(replacedCheck).toMatchObject({ ok: false, code: "unsupported_file_mode" });
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("finds a same-size edit that has the timestamp of the last git index write", async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "paperclip-pr-racy-test-"));
+    try {
+      const git = (args: string[]) =>
+        execFileAsync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+          cwd: tmp,
+          env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: tmp },
+        });
+      const file = path.join(tmp, "app.ts");
+      const instant = new Date("2026-01-01T00:00:00.000Z");
+      await git(["init", "-b", "main"]);
+      // Only the modification time must reveal the edit.
+      await git(["config", "core.trustctime", "false"]);
+      await writeFile(file, "export const v = 1;\n");
+      await utimes(file, instant, instant);
+      await git(["add", "."]);
+      await git(["commit", "-m", "initial"]);
+      await writeFile(file, "export const v = 2;\n");
+      await utimes(file, instant, instant);
+      await utimes(path.join(tmp, ".git/index"), instant, instant);
+
+      const runner = {
+        execute: async (input: { command: string; args?: string[] }) => {
+          const { stdout, stderr } = await execFileAsync(input.command, input.args ?? []);
+          return { exitCode: 0, stdout, stderr };
+        },
+      } as unknown as Pick<CommandManagedRuntimeRunner, "execute">;
+      const local = await extractLocalWorkspaceGitPatch({ workspaceRoot: tmp, baseBranch: "main" });
+      const remote = await createRemoteGitPatchExtractor(tmp, runner)({ baseBranch: "main" });
+      expect.soft(local.patch).toContain("+export const v = 2;");
+      expect.soft(remote.patch).toContain("+export const v = 2;");
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }
