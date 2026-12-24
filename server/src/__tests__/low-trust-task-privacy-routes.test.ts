@@ -1306,7 +1306,7 @@ describeEmbeddedPostgres("low-trust task privacy enforcement (PAP-14483)", { con
 
     const migrationPath = fileURLToPath(
       new URL(
-        "../../../packages/db/src/migrations/0582_quarantined_artifacts_issues_to_private.sql",
+        "../../../packages/db/src/migrations/0583_quarantined_artifacts_issues_to_private.sql",
         import.meta.url,
       ),
     );
