@@ -43,6 +43,20 @@ function providerPackDistribution(pack: string, key: string): string | undefined
   return realDirectoryExists(directory, "Antigravity provider pack runtime must be a real directory") ? directory : undefined;
 }
 
+/**
+ * The pack that serves a run on this host. A sidecar gets a closed environment
+ * and cannot read the pack setting, so its launcher binds this root instead.
+ */
+export function antigravityLocalProviderPackRoot(
+  packagedAssetsRoot: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const key = `${process.platform}-${process.arch}`;
+  if (realDirectoryExists(join(packagedAssetsRoot, key), "Antigravity packaged runtime must be a real directory")) return undefined;
+  const pack = antigravityProviderPackRoot(environment);
+  return pack !== undefined && providerPackDistribution(pack, key) !== undefined ? pack : undefined;
+}
+
 export function antigravityNativeDistributionSpec(
   platform: NodeJS.Platform = process.platform,
   architecture: string = process.arch,

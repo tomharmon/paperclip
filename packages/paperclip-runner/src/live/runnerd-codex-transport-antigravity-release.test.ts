@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +34,7 @@ async function withRoot<T>(label: string, work: (root: string) => Promise<T>): P
   try { return await work(root); } finally { await rm(root, { recursive: true, force: true }); }
 }
 
-afterEach(() => { qualification.antigravity = "pending"; });
+afterEach(() => { qualification.antigravity = "pending"; vi.unstubAllEnvs(); });
 
 describe("released Antigravity without a candidate grant", () => {
   it("is refused while pending and admitted as an ordinary transport once released", async () => {
@@ -94,5 +94,41 @@ describe("released Antigravity without a candidate grant", () => {
       identity, codexHome: "/isolated/home", runtimeContextPath: "/isolated/context.json", hasRuntimeContext: false,
     });
     expect(environment.PAPERCLIP_ACPX_PROVIDER_RECOVERY_POLICY).toBe("allow_replacement_after_governed_wait");
+  });
+
+  it("binds a local sidecar to the provider pack that carries this host's runtime", async () => {
+    qualification.antigravity = "qualified";
+    await withRoot("provider-pack", async temporary => {
+      const root = await realpath(temporary);
+      const server = join(root, "server"), vendor = join(server, "dist/vendor/paperclip-runner");
+      const acpxSidecarPath = join(vendor, "cli/acpx-runtime-sidecar.cjs");
+      const pack = join(root, "provider-pack"), runtime = `provider-assets/antigravity/${process.platform}-${process.arch}`;
+      const bound = (acpxAgent: "antigravity" | "kimi" = "antigravity", runnerFilesystemRoot?: string) => {
+        const environment = createCapabilityRunnerdProviderEnvironment({
+          provider: "acpx", options: { provider: "acpx", acpxAgent, acpxSidecarPath, runnerFilesystemRoot },
+          identity, codexHome: "/isolated/home", runtimeContextPath: "/isolated/context.json", hasRuntimeContext: false,
+        });
+        return [environment.PAPERCLIP_ACPX_PROVIDER_PACKAGE_ROOT, environment.PAPERCLIP_ACPX_PROVIDER_PACKAGE_MANIFEST];
+      };
+      const ofServer = [server, join(server, "package.json")], ofPack = [pack, join(pack, "package.json")];
+      await mkdir(join(vendor, "cli"), { recursive: true });
+      await mkdir(pack);
+      await writeFile(join(pack, "package.json"), JSON.stringify({ name: "@paperclipai/paperclip-runner" }));
+
+      vi.stubEnv("PAPERCLIP_RUNNER_REMOTE_PROVIDER_PACK_PATH", undefined);
+      expect(bound()).toEqual(ofServer);
+      // A pack for another platform serves remote runs only.
+      vi.stubEnv("PAPERCLIP_RUNNER_REMOTE_PROVIDER_PACK_PATH", pack);
+      await mkdir(join(pack, "provider-assets/antigravity/other-platform"), { recursive: true });
+      expect(bound()).toEqual(ofServer);
+      await mkdir(join(pack, runtime), { recursive: true });
+      expect(bound()).toEqual(ofPack);
+      expect(bound("kimi")).toEqual(ofServer);
+      // A sandbox run keeps the pack of its own image.
+      expect(bound("antigravity", "/guest")).toEqual(ofServer);
+      // A runtime packaged with the server stays first, as in the server process.
+      await mkdir(join(vendor, runtime), { recursive: true });
+      expect(bound()).toEqual(ofServer);
+    });
   });
 });

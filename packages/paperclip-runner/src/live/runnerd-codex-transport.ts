@@ -23,6 +23,7 @@ import { admittedPiThinkingLevel, resolvePiThinkingLevel } from "../drivers/acpx
 import { configuredEnvironment } from "../configured-environment.js";
 import { githubCredentialEnvironment } from "../github-credential-environment.js";
 import { resolveAcpxProviderMode } from "../drivers/acpx/provider-mode.js";
+import { antigravityLocalProviderPackRoot } from "../drivers/acpx/antigravity-installation.js";
 import { NATIVE_ASSET_PROVIDERS } from "../drivers/acpx/provider-assets-root.js";
 import { normalizeTransportHomeEnvironment, preconfiguredCodexHome, usesPreconfiguredHome } from "../drivers/preconfigured-home.js";
 import { isAcpxCanonicalInputMethod } from "../drivers/acpx/profile-extensions.js";
@@ -4404,9 +4405,19 @@ function createCapabilityRunnerdProviderEnvironmentBase(input: {
       input.acpxSidecarPath ??
       input.options.acpxSidecarPath ??
       resolve(packageRoot, "dist", "cli", "acpx-runtime-sidecar.cjs");
-    const providerPackageAuthority = acpxProviderPackageAuthority(
+    const packagedAuthority = acpxProviderPackageAuthority(
       sidecarPath, packageRoot, input.options.acpxAgent,
     );
+    const runsOnThisHost = input.options.runnerFilesystemRoot === undefined && !input.options.prepareLaunch;
+    // The sidecar sits in <package>/dist/cli, or in <vendored runner>/cli.
+    const sidecarDist = dirname(dirname(sidecarPath));
+    const sidecarPackage = basename(sidecarDist) === "dist" ? dirname(sidecarDist) : sidecarDist;
+    const localPack = runsOnThisHost && input.options.acpxAgent === "antigravity"
+      ? antigravityLocalProviderPackRoot(resolve(sidecarPackage, "provider-assets/antigravity"))
+      : undefined;
+    const providerPackageAuthority = localPack === undefined
+      ? packagedAuthority
+      : { root: localPack, manifest: resolve(localPack, "package.json") };
     const acpxAgent = input.options.acpxAgent ?? "codex";
     const acpxEnvironment = normalizeTransportHomeEnvironment({
       ...input.options,
