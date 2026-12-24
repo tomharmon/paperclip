@@ -1,3 +1,4 @@
+import { MATRIX_INTERACTION_KIND, matrixAnswersMatch } from "../chat-channels/matrix/interactions.js";
 import { photonAnswersMatch } from "../photon/interactions.js";
 import { and, or, eq, lte, inArray, not, notExists, sql } from "drizzle-orm";
 import type { Db } from "@paperclipai/db";
@@ -30,6 +31,9 @@ import { voiceSessionStore, type VoiceTransaction, currentVoiceCredentialFingerp
 import { nativeSha256 } from "./canonical.js";
 import { EXTERNAL_CHAT_ANSWER_ADMISSION_KEYS, resolveQuestionResponseRetryAdmission } from "./external-chat-question-response-retry.js";
 import { INTERACTION_CONTINUATION_INFRA_RETRY_REASON } from "../../modules/run-dispatch/index.js";
+
+/** Questions answered with a text reply, possibly by another linked person. */
+const TEXT_REPLY_KINDS: string[] = ["photon_interaction", MATRIX_INTERACTION_KIND];
 
 export const EXTERNAL_CHAT_QUESTION_RESPONSE_KEY =
   "paperclipExternalChatQuestionResponse";
@@ -355,7 +359,7 @@ async function resolveQuestionResponseChain(
   const provider =
     parent?.provider ??
     (
-      ["slack", "github", "discord", "microsoft-teams", "telegram", "imessage-photon", "speko"] as const
+      ["slack", "github", "discord", "microsoft-teams", "telegram", "imessage-photon", "speko", "matrix"] as const
     ).find(
       (candidate) =>
         sourceContext.source === `chat:${candidate}` ||
@@ -587,7 +591,7 @@ async function resolveQuestionResponseChain(
         eq(chatDeliveries.companyId, chatActions.companyId),
         eq(chatDeliveries.endpointId, chatActions.endpointId),
         eq(chatDeliveries.conversationId, chatActions.conversationId),
-        or(eq(chatActions.kind, "photon_interaction"), eq(chatDeliveries.principalId, chatActions.principalId)),
+        or(inArray(chatActions.kind, TEXT_REPLY_KINDS), eq(chatDeliveries.principalId, chatActions.principalId)),
       ),
     )
     .innerJoin(
@@ -624,7 +628,7 @@ async function resolveQuestionResponseChain(
     .where(
       and(
         eq(chatActions.companyId, binding.companyId),
-        inArray(chatActions.kind, ["question_answer", "question_form_submit", "photon_interaction"]),
+        inArray(chatActions.kind, ["question_answer", "question_form_submit", ...TEXT_REPLY_KINDS]),
         eq(chatActions.status, "processed"),
         sql`${chatActions.payload}->>'interactionId' = ${interaction.id}`,
         sql`${chatActions.result}->>'interactionId' = ${interaction.id}`,
@@ -713,7 +717,7 @@ async function resolveQuestionResponseChain(
                 inArray(chatActions.kind, [
                   "question_answer",
                   "question_form_submit",
-                  "photon_interaction",
+                  ...TEXT_REPLY_KINDS,
                 ]),
                 not(and(
                   eq(chatActions.status, "expired"),
@@ -728,7 +732,7 @@ async function resolveQuestionResponseChain(
   // excludes every native answer token, including unfinished ones; its result
   // is re-read under the same identity and row locks below.
   const boardAnswer = provider === "github" ||
-    ((provider === "slack" || provider === "imessage-photon") && (await boardQuery).length === 1);
+    ((provider === "slack" || provider === "imessage-photon" || provider === "matrix") && (await boardQuery).length === 1);
   const evidenceQuery = boardAnswer ? boardQuery : actionQuery;
   let expectedPrincipalId: string | null = null;
   if (lockMode !== "read") {
@@ -869,8 +873,9 @@ async function resolveQuestionResponseChain(
           !selectedQuestion.options.some(option => record(option).id === action.payload.optionId))
     )
       return null;
-  } else if (action.kind === "photon_interaction") {
-    if (provider !== "imessage-photon" || !photonAnswersMatch(interaction as unknown as AskUserQuestionsInteraction, action.result) || action.payload.version !== 1 || action.payload.sessionGeneration !== conversation.sessionGeneration || typeof action.payload.expiresAt !== "string" || Date.parse(action.payload.expiresAt) <= interaction.resolvedAt.getTime() || !Number.isFinite(Date.parse(action.payload.expiresAt))) return null;
+  } else if (TEXT_REPLY_KINDS.includes(action.kind)) {
+    const answersMatch = action.kind === MATRIX_INTERACTION_KIND ? matrixAnswersMatch : photonAnswersMatch;
+    if (provider !== (action.kind === MATRIX_INTERACTION_KIND ? "matrix" : "imessage-photon") || !answersMatch(interaction as unknown as AskUserQuestionsInteraction, action.result) || action.payload.version !== 1 || action.payload.sessionGeneration !== conversation.sessionGeneration || typeof action.payload.expiresAt !== "string" || Date.parse(action.payload.expiresAt) <= interaction.resolvedAt.getTime() || !Number.isFinite(Date.parse(action.payload.expiresAt))) return null;
   } else if (
     !completedQuestionFormMatchesInteraction(
       interaction as unknown as AskUserQuestionsInteraction,
@@ -882,13 +887,13 @@ async function resolveQuestionResponseChain(
   if (
     inbound.state !== "processed" ||
     comment.deletedAt !== null ||
-    (action?.kind !== "photon_interaction" && comment.authorUserId !== interaction.resolvedByUserId) ||
+    (!(action && TEXT_REPLY_KINDS.includes(action.kind)) && comment.authorUserId !== interaction.resolvedByUserId) ||
     conversation.issueId !== binding.issueId ||
     !["active", "waiting"].includes(conversation.state) ||
     endpoint.provider !== provider ||
     endpoint.assignedAgentId !== binding.agentId ||
     (endpoint.status !== "active" &&
-      !(provider === "imessage-photon" && endpoint.status === "verifying" && record(endpoint.setup).step === "test")) ||
+      !((provider === "imessage-photon" || provider === "matrix") && endpoint.status === "verifying" && record(endpoint.setup).step === "test")) ||
     (!undelivered && (publication.state !== "published" || !publication.providerMessageId)) ||
     publication.issueId !== binding.issueId ||
     record(publication.payload).interactionId !== interaction.id ||

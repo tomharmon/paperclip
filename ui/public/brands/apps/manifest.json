@@ -1243,6 +1243,13 @@
       "localAsset": "/brands/apps/marketstack.png"
     },
     {
+      "slug": "matrix",
+      "provider": "Matrix",
+      "catalogVisible": true,
+      "localAsset": "/brands/apps/matrix.svg",
+      "darkAsset": "/brands/apps/matrix-dark.svg"
+    },
+    {
       "slug": "mediastack",
       "provider": "Mediastack",
       "catalogVisible": true,

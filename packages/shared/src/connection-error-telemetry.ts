@@ -116,6 +116,7 @@ const ALLOWED_CHAT_KEYS: ReadonlySet<string> = new Set([
   "microsoft_teams",
   "imessage",
   "photon",
+  "matrix",
 ]);
 
 const ALLOWED_AGGREGATOR_KEYS: ReadonlySet<string> = new Set([

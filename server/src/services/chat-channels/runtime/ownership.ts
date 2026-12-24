@@ -83,7 +83,7 @@ export function createChatReceiverOwnership(db: Db, options: OwnershipOptions) {
   const finiteLeaseOwners = new Map<DiscordGatewayOwnership, Promise<void>>();
   function discordGatewayNotOwnedError() {
     return conflict(
-      "Another Paperclip server owns this Discord Gateway connection; retry shortly",
+      "Another Paperclip server owns this chat connection; retry shortly",
       { code: "chat_discord_gateway_not_owned" },
     );
   }

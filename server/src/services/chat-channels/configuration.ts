@@ -109,6 +109,7 @@ type ChatConfigurationOptions = Pick<ReturnType<typeof createChatCredentials>, "
   githubWizard: Pick<ReturnType<typeof createGitHubAppSetup>["githubWizard"], "repairCloud">;
   nativeBotIdentityClaimBarrier?: () => Promise<void>;
   allowLocalVoiceBoard?: boolean;
+  allowPrivateNetwork: boolean;
   stageConfigurationEffects?: (transaction: Db, endpointId: string, actorUserId: string | null | undefined) => Promise<void>;
 };
 export function createChatConfiguration(db: Db, options: ChatConfigurationOptions) {
@@ -395,6 +396,7 @@ export function createChatConfiguration(db: Db, options: ChatConfigurationOption
               setup: {
                 ...current.setup,
                 ...(endpoint.provider === "imessage-photon" ? { photonIntakeAfter: resumedAt.toISOString() } : {}),
+                ...(endpoint.provider === "matrix" ? { matrixIntakeEpoch: resumedAt.toISOString() } : {}),
                 runtimeGeneration: runtimeGeneration(current.setup) + (endpoint.provider === "imessage-photon" ? 0 : 1),
               } as InternalSetupState,
               updatedAt: resumedAt,
@@ -629,7 +631,7 @@ export function createChatConfiguration(db: Db, options: ChatConfigurationOption
     ) {
       throw unprocessable("Unsupported chat endpoint setup action");
     }
-    if (!getWebhookPublicBaseUrl() && endpoint.provider !== "discord" && endpoint.provider !== "imessage-photon" && endpoint.provider !== "telegram" && !(endpoint.provider === "github" && endpoint.setup.github?.cloudRegistrationId)) {
+    if (!getWebhookPublicBaseUrl() && endpoint.provider !== "discord" && endpoint.provider !== "imessage-photon" && endpoint.provider !== "matrix" && endpoint.provider !== "telegram" && !(endpoint.provider === "github" && endpoint.setup.github?.cloudRegistrationId)) {
       throw unprocessable(
         `A public HTTPS Paperclip URL is required before connecting ${PROVIDER_LABELS[endpoint.provider]}`,
       );
@@ -1067,6 +1069,20 @@ export function createChatConfiguration(db: Db, options: ChatConfigurationOption
       intakeAfter: photonIntakeAfter(endpoint),
       credentials: { allocation: credentials.allocation === "shared" ? "shared" : "dedicated", projectId: credentials.projectId, lineId: credentials.lineId, projectSecret: credentials.projectSecret, phoneNumber: endpoint.botExternalId! },
     };
+    if (endpoint.provider === "matrix")
+      return {
+        provider: "matrix",
+        userName,
+        connection: {
+          homeserverUrl: credentials.homeserverUrl,
+          accessToken: credentials.accessToken,
+          deviceId: credentials.deviceId,
+          storeKey: credentials.storeKey,
+          userId: endpoint.botExternalId!,
+          intakeEpoch: (endpoint.setup as InternalSetupState).matrixIntakeEpoch ?? "",
+          allowPrivateNetwork: options.allowPrivateNetwork,
+        },
+      };
     if (endpoint.provider === "slack")
       return slackRuntimeConfig(endpoint, userName, credentials);
     if (endpoint.provider === "telegram")

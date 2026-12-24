@@ -37,6 +37,7 @@ const EXTERNAL_CHAT_PROVIDERS = new Set([
   "microsoft-teams",
   "telegram",
   "imessage-photon",
+  "matrix",
   "speko",
 ]);
 const ATTACHMENT_OMISSION_REASONS = new Set([

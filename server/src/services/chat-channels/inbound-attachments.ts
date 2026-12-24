@@ -433,6 +433,7 @@ export function createInboundAttachments(db: Db, options: InboundAttachmentsOpti
       const sourceBoundMedia =
         teamsInlineImage ||
         telegramMedia ||
+        input.endpoint.provider === "matrix" ||
         input.endpoint.provider === "imessage-photon";
       const requireCurrentAttachmentAuthorization =
         input.endpoint.provider === "github" ||

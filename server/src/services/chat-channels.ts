@@ -12,7 +12,10 @@ import { githubReviewCheckService } from "./chat-github-checks.js";
 import { createSlackCloudEventIngress } from "./chat-channels/slack/cloud-ingress.js";
 import { createSlackCloudEnrollment, resolveSlackEventsConnectorIdentity, stageSlackCloudEnrollmentIntent, registerSlackCloudEnrollmentOwner } from "./chat-channels/slack/cloud-enrollment.js";
 import { getRegisteredPluginWorkerManager } from "./plugin-worker-registry.js";
-import { isLeasedChatEndpoint, leasedChatProvider, receiverEligibleWhere } from "./chat-channels/runtime/receiver-policy.js";
+import { deleteMatrixKeys } from "./chat-channels/matrix/credentials.js";
+import { createMatrixInteractionResponses } from "./chat-channels/matrix/interaction-responses.js";
+import { applyMatrixRoomAccess, handleMatrixFatalError } from "./chat-channels/matrix/lifecycle.js";
+import { isLeasedChatEndpoint, leasedChatProvider, receiverEligibleWhere, requiresReceiverToSend } from "./chat-channels/runtime/receiver-policy.js";
 import { chatReceiverSchedule } from "./chat-channels/runtime/receiver-schedule.js";
 import { registerChatReceiverWork } from "./chat-channels/runtime/receiver-work.js";
 import { notifyChatRunMilestones } from "./chat-run-milestone-notifications.js";
@@ -279,6 +282,7 @@ const REQUIRED_CREDENTIALS: Record<
   slack: ["botToken", "signingSecret"],
   discord: ["botToken", "applicationId", "guildId"],
   "microsoft-teams": ["clientId", "tenantId", "clientSecret"],
+  matrix: ["homeserverUrl", "accessToken"],
   telegram: ["botToken"],
 };
 
@@ -299,6 +303,8 @@ const SUPPLIED_CREDENTIAL_KEYS: Record<ChatProvider, readonly string[]> = {
   github: ["appId", "privateKey"],
   discord: ["botToken", "applicationId", "guildId"],
   "microsoft-teams": ["clientId", "tenantId", "clientSecret"],
+  // The password is used once to verify the device and is never saved.
+  matrix: ["homeserverUrl", "accessToken", "password"],
   telegram: ["botToken"],
 };
 
@@ -361,6 +367,8 @@ export interface ChatChannelServiceOptions {
   deferWebhookProcessing?: boolean;
   /** Derived from instance deployment mode, never a provider request. */
   allowLocalVoiceBoard?: boolean;
+  /** Allow provider servers on the local network, for self-hosted instances. */
+  allowPrivateProviderHosts?: boolean;
   /** Test override for GitHub's end-to-end webhook response budget. */
   githubWebhookResponseBudgetMs?: number;
   /** Testable boundary after reading a GitHub webhook and before authentication. */
@@ -657,6 +665,7 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
   const { normalizedCredentials, verifyCredentials, nativeBotIdentityMatches, legacyGitHubLabelsMatchVerifiedCredentials, assertNativeBotIdentityAvailable, isNativeBotIdentityUniqueViolation, nativeBotIdentityConflict, persistCredentials, clearCredentials, resolveCredentialRefs, resolveCredentials, prepareProviderInventory } = createChatCredentials(db, {
     secrets, PROVIDER_LABELS, REQUIRED_CREDENTIALS, PROVIDER_CREDENTIAL_CHECK_TIMEOUT_MS,
     fetchImpl, redactError, credentialFingerprint, verifyPhotonCredentials,
+    allowPrivateNetwork: options.allowPrivateProviderHosts === true, persistence,
     preservesWebhookVerification: (endpoint, setup, credentials) => endpoint.provider === "slack" && preservesProvisionedSlackVerification(
       setup, credentials.signingSecret ?? "", `${getWebhookPublicBaseUrl()}/api/chat-webhooks/${endpoint.publicId}/slack`,
     ),
@@ -1010,6 +1019,7 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
   const { stageReceiptReaction, addReceiptReaction, processReceiptReaction, processPendingReceiptReactions } = createReceiptReactions(db, { endpointRecord, runtimeContextForRecord, withCredentialMutationLease, runtimeFor, fetchImpl, runtime, runtimeGeneration, credentialFingerprint, redactError, MAX_ERROR_TEXT, receiptReactionTransportBarrier: () => options.receiptReactionTransportBarrier?.() ?? Promise.resolve() });
   const { admitDiscordRootMention, discordRootThreadPending, reconcileDiscordRootThread, promoteDiscordRootReceipt } = createDiscordRootThreads(db, { ensureDiscordGatewayRuntimeIsCurrent, withCredentialMutationLease, runtimeCallbackEndpoint, lockCurrentPrincipalAuthorization, processMessage, redactError, scheduleConversationDrain, lifecycleRuntimeFence, runtimeFor, DISCORD_ROOT_THREAD_CONFIRMATION_DELAY_MS, discordRootThreadTransportBarrier: () => options.discordRootThreadTransportBarrier?.() ?? Promise.resolve() });
   const { handleDiscordGatewayEvent } = createDiscordGatewayEvents(db, { ensureDiscordGatewayRuntimeIsCurrent, discordGatewayRuntimeIsCurrent, runtimeCallbackRecord, runtimeCallbackEndpoint, applyProviderLifecycleEffect, runtimeGeneration, discordGatewayEventBarrier: (event) => options.discordGatewayEventBarrier?.(event) ?? Promise.resolve() });
+  const answerMatrixInteraction = createMatrixInteractionResponses(db, { ensurePrincipal, requireCurrentExternalActionAuthorization, isExternalActionAuthorizationChange, scheduleMessageProcessing, processPendingPublications, questionResponses, redactError, get heartbeat() { return options.heartbeat; } });
   const { handlePhotonFailure, handlePhotonEvent, retiredLocalFailure } = createPhotonEvents(db, { runtimeCallbackRecord, runtimeCallbackEndpoint, invalidateRuntime, ownsRetiringRuntime: (id, context) => context.endpointRuntime !== undefined && runtimeContexts.get(context.endpointRuntime) === context && runtime.isRetiringEndpoint(id, context.endpointRuntime), ensurePrincipal, requireCurrentExternalActionAuthorization, isExternalActionAuthorizationChange, scheduleMessageProcessing, processPendingPublications, questionResponses, redactError, renewDiscordGatewayOwnershipForMessageAdmission, handleSdkMessage, handleReaction, get heartbeat() { return options.heartbeat; } });
   const photonConnector = createPhotonConnectorAccess(db);
   const photonExternalRuntimeOwner = createPhotonExternalRuntimeOwner(db, {
@@ -1086,6 +1096,8 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
       waitForDiscordOwnership?: boolean;
     } = {},
   ): Promise<ChatEndpointRuntime> {
+    if (requiresReceiverToSend(endpoint.provider))
+      optionsForRuntime = { ...optionsForRuntime, requireDiscordOwnership: true };
     for (;;) {
       const record = await endpointRecord(endpoint.id);
       if (!record) throw notFound("Chat endpoint not found");
@@ -1223,6 +1235,13 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
             enableDiscordGateway: discordOwnership !== null,
             callbacks: {
               onMessage: (event) => handleSdkMessage(event, context),
+              matrix: record.endpoint.provider === "matrix" ? {
+                assertOwned: () => ensureDiscordGatewayRuntimeIsCurrent(endpoint.id, context),
+                onRoomAccess: (access) => applyMatrixRoomAccess(db, record.endpoint, access,
+                  (current, effects) => applyProviderLifecycleEffects(current, effects, context)),
+                onReply: (message) => answerMatrixInteraction(record.endpoint, message, context),
+                onFatalError: (message) => handleMatrixFatalError(db, { endpointId: endpoint.id, message, context, runtimeCallbackEndpoint, invalidateRuntime }),
+              } : undefined,
               ...createPhotonRuntimeCallbacks(db, { endpointId: endpoint.id, connectionId: endpoint.connectionId, companyId: record.endpoint.companyId, assignedAgentId: record.endpoint.assignedAgentId, context, lineId: credentials.lineId, runtimeCallbackRecord, runtimeCallbackEndpoint, renewDiscordGatewayOwnershipForMessageAdmission,
                 failureOwners: {
                   retireClosedLocal: () => retiredLocalFailure(record.endpoint, context, photonConstructionAllocation === null),
@@ -1731,7 +1750,7 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
         lostOwnership.stopping = true;
         void stopDiscordGatewayOwnership(lostOwnership);
       }
-      if (endpoint.provider === "telegram") {
+      if (endpoint.provider === "telegram" || endpoint.provider === "matrix") {
         throw conflict("Leased chat receiver ownership lost during admission", {
           code: "chat_receiver_lease_lost",
         });
@@ -3858,6 +3877,11 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
     prepareResume: photonExternalRuntimeOwner.prepareResume,
     prepareCredentialRemoval: async (endpointId, authority) => {
       const record = await endpointRecord(endpointId);
+      if (record?.endpoint.provider === "matrix" && record.endpoint.status === "archived") {
+        await invalidateRuntime(endpointId);
+        await deleteMatrixKeys(record.endpoint);
+        return "settled";
+      }
       if (record?.endpoint.provider !== "imessage-photon") return "unhandled";
       await photonExternalRuntimeOwner.retire(endpointId, authority);
       // Explicit removal must propagate the original close failure before any
@@ -3875,6 +3899,7 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
     get githubWizard() { return githubWizard; },
     get nativeBotIdentityClaimBarrier() { return options.nativeBotIdentityClaimBarrier; },
     get allowLocalVoiceBoard() { return options.allowLocalVoiceBoard; },
+    allowPrivateNetwork: options.allowPrivateProviderHosts === true,
   });
   const unregisterPhotonRemoval = registerPhotonRemovalOwner(db, createPhotonRemovalDelegate(db, {
     endpointRecord, withCredentialMutationLease, configureWithCredentialLease,
@@ -3938,6 +3963,16 @@ export function chatChannelService(db: Db, options: ChatChannelServiceOptions) {
     prepareSlackFormPublication: createSlackFormPublicationStage(db),
     CAPABILITIES, authorizeRetainedChatSourcePublication, claimPublicationTransportAuthorization,
     closeProgressToReplace, commitTaskControlCompletion, currentTaskControlPayload, endpointRecord,
+    canSendFromHere: async (endpoint) => {
+      if (!requiresReceiverToSend(endpoint.provider)) return true;
+      try {
+        await runtimeFor(endpoint);
+        return true;
+      } catch (error) {
+        if (isDiscordGatewayNotOwnedError(error)) return false;
+        throw error;
+      }
+    },
     ensureDurablePublicationTransport, finalizePublicationFailure, hasCommittedTaskControlCompletion,
     hasTelegramStopSubscription, inboundWakePublicationToReplace, interactionPromptPublicationToReplace,
     interactionResolutionPublicationToReplace, nonDirectDestinationAllowed, postSafePublication,

@@ -5,6 +5,7 @@ import type { ChatEndpointSetupState, ChatProvider } from "@paperclipai/shared";
 export const RECEIVER_LEASE_POLICIES = {
   discord: { alwaysLeased: true, leaseKey: "discord_gateway_runtime" },
   "imessage-photon": { alwaysLeased: true, leaseKey: "photon_receiver_runtime" },
+  matrix: { alwaysLeased: true, leaseKey: "matrix_sync_runtime" },
   telegram: { alwaysLeased: false, leaseKey: "telegram_polling_runtime" },
 } as const satisfies Partial<
   Record<ChatProvider, { alwaysLeased: boolean; leaseKey: string }>
@@ -13,6 +14,7 @@ export const RECEIVER_LEASE_POLICIES = {
 export const RECEIVER_LEASE_KEYS = {
   discord: RECEIVER_LEASE_POLICIES.discord.leaseKey,
   "imessage-photon": RECEIVER_LEASE_POLICIES["imessage-photon"].leaseKey,
+  matrix: RECEIVER_LEASE_POLICIES.matrix.leaseKey,
   telegram: RECEIVER_LEASE_POLICIES.telegram.leaseKey,
 } as const satisfies Partial<Record<ChatProvider, string>>;
 
@@ -43,6 +45,13 @@ export function isLeasedChatEndpoint(endpoint: {
     endpoint.setup?.telegramTransport === "long_polling"
   );
 }
+
+/**
+ * Matrix encryption keys live in one local store that only one process may
+ * open, so sending needs the receiver lease too. Other providers can send from
+ * any server.
+ */
+export const requiresReceiverToSend = (provider: string) => provider === "matrix";
 
 export const leasedChatProvider = (provider: string) =>
   isLeasedChatEndpoint({ provider });

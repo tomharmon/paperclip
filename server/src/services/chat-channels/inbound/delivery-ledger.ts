@@ -97,7 +97,8 @@ const DELIVERY_PROCESSING_STALE_MS = 60_000;
         effect.provider !== "github" &&
         effect.provider !== "discord" &&
         effect.provider !== "microsoft-teams" &&
-        effect.provider !== "telegram") ||
+        effect.provider !== "telegram" &&
+        effect.provider !== "matrix") ||
       typeof effect.providerEventId !== "string"
     )
       return null;

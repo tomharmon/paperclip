@@ -100,7 +100,7 @@ export async function stageReceiptReactionRemovals(
         eq(chatDeliveries.companyId, chatMessageLinks.companyId),
         eq(chatDeliveries.endpointId, chatMessageLinks.endpointId),
         eq(chatDeliveries.conversationId, chatMessageLinks.conversationId),
-        ["slack", "telegram", "github"].includes(input.endpoint.provider)
+        ["slack", "telegram", "github", "matrix"].includes(input.endpoint.provider)
           ? eq(chatDeliveries.state, "processed")
           : undefined,
       ),
@@ -137,7 +137,7 @@ export async function stageReceiptReactionRemovals(
           input.runtimeContext.credentialFingerprint)
     )
       return [];
-    if (["slack", "telegram", "github"].includes(input.endpoint.provider)) {
+    if (["slack", "telegram", "github", "matrix"].includes(input.endpoint.provider)) {
       // Eyes acknowledge this admitted message, not each model/retry run.
       // A fast reply can win before addReceiptReaction inserts its row.
       // Persist the one-shot marker from the original admitted source now;

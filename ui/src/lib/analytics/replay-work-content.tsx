@@ -112,6 +112,7 @@ function stringValue(value: unknown): string {
 /** Non-Slack chat/email channel providers stored in `config.provider` without a catalog `sourceTemplateKey`. */
 const NON_CONNECTED_CHANNEL_PROVIDERS = new Set([
   "telegram",
+  "matrix",
   "discord",
   "github",
   "whatsapp",

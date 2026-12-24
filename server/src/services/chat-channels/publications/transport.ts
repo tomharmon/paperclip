@@ -2,6 +2,7 @@ import { slackPublicationCard } from "../slack/cards.js";
 import { isTelegramMessageNotModifiedError } from "../telegram/callback-dedupe.js";
 import { telegramPublicationCard } from "../telegram/interactions.js";
 import type { PublicationTransportInput } from "./types.js";
+import { MatrixChatAdapter } from "../matrix/adapter.js";
 import { createPhotonPublicationDelivery } from "../imessage-photon/publications.js";
 import { createOutboundAttachments } from "../outbound-attachments.js";
 import { discordMarkdownAttachment } from "../discord/messages.js";
@@ -292,6 +293,17 @@ function safeCardForPublication(
           text = `${text}\n\n${attachmentFallback}`;
         }
       }
+    }
+    if (input.endpoint.provider === "matrix") {
+      const adapter = endpointRuntime.getProviderAdapter();
+      if (!(adapter instanceof MatrixChatAdapter)) throw new Error("Matrix adapter is unavailable");
+      const { id } = await adapter.publish(
+        thread.id,
+        input.publication.id,
+        { markdown: text, files },
+        input.replaceProviderMessageId ? { replaceMessageId: input.replaceProviderMessageId } : {},
+      );
+      return { id, threadId: thread.id, raw: {} };
     }
     if (input.endpoint.provider === "imessage-photon") {
       return deliverPhotonPublication(input, endpointRuntime, thread, text, files);

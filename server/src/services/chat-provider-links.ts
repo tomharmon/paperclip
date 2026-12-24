@@ -1,3 +1,4 @@
+import { matrixRoomLink, parseMatrixThreadId } from "./chat-channels/matrix/thread-id.js";
 import type { ChatProvider } from "@paperclipai/shared";
 
 type ProviderLinkInput = {
@@ -189,5 +190,9 @@ export function chatProviderConversationUrl(
   }
   if (input.provider === "microsoft-teams") return teamsConversationLink(input);
   if (input.provider === "telegram") return telegramConversationLink(input);
+  if (input.provider === "matrix") {
+    const thread = parseMatrixThreadId(input.threadId);
+    return thread ? matrixRoomLink(thread.roomId, input.providerMessageId) : null;
+  }
   return null;
 }

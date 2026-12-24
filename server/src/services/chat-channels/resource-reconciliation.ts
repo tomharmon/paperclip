@@ -1,3 +1,4 @@
+import { matrixResourceDetail } from "./matrix/lifecycle.js";
 import { notifyChatRunMilestones, notifyChatCompanyAuthorityChange } from "../chat-run-milestone-notifications.js";
 import { notifyChatEndpointConfiguration } from "./configuration-work-notifications.js";
 import { notifyChatConnectionHealth } from "./connection-health-notifications.js";
@@ -182,6 +183,7 @@ export function createChatResourceReconciliation(db: Db, options: ResourceReconc
       ...resource,
       executionDefaults: normalizeChatExecutionDefaultsForProvider(provider, resource.executionDefaults),
       participants: imessageResourceParticipants(resource),
+      ...(provider === "matrix" ? { detail: matrixResourceDetail(resource) } : {}),
     }));
   }
 
@@ -459,7 +461,9 @@ export function createChatResourceReconciliation(db: Db, options: ResourceReconc
                 telegramResourceLabelIsFallback(
                   providerResourceId,
                   migratedLabel,
-                ));
+                )) ||
+              // A room the bot has left can no longer be asked for its name.
+              (currentEndpoint.provider === "matrix" && migratedLabel === providerResourceId);
             const [resource] = await tx
               .insert(chatEndpointResources)
               .values({
@@ -476,7 +480,10 @@ export function createChatResourceReconciliation(db: Db, options: ResourceReconc
                   migratedEnabled ||
                   (currentEndpoint.provider === "slack" &&
                     effect.resourceType === "channel" &&
-                    effect.availability === "available"),
+                    effect.availability === "available") ||
+                  // Inviting the bot to a space grants all of its rooms,
+                  // including rooms that still need their own invitation.
+                  (currentEndpoint.provider === "matrix" && effect.resourceType === "channel"),
                 ...(previousResource ? { executionDefaults: previousResource.executionDefaults } : {}),
                 metadata: effect.metadata ?? {},
               })

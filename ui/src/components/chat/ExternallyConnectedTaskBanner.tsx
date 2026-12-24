@@ -51,6 +51,7 @@ const providerNames: Record<ChatProvider, string> = {
   discord: "Discord",
   "microsoft-teams": "Microsoft Teams",
   telegram: "Telegram",
+  matrix: "Matrix",
   agentmail: "AgentMail",
   "imessage-photon": "iMessage Photon",
 };

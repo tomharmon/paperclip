@@ -819,7 +819,7 @@ export function createChatPublicationReplacement(db: Db, options: ChatPublicatio
     endpoint: EndpointRow,
   ): Promise<{ providerMessageId: string; runId: string } | null> {
     if (
-      !["telegram", "slack", "discord", "microsoft-teams"].includes(
+      !["telegram", "slack", "discord", "microsoft-teams", "matrix"].includes(
         endpoint.provider,
       ) ||
       !publication.idempotencyKey.startsWith("control:close:")

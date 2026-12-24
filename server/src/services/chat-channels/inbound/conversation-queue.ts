@@ -472,6 +472,7 @@ export function createChatConversationDeliveryQueue(db: Db, options: Conversatio
         if (
           isTeams ||
           endpointRuntime.provider === "imessage-photon" ||
+          endpointRuntime.provider === "matrix" ||
           (endpointRuntime.provider === "telegram" &&
             typeof attachment.recovery === "object" &&
             attachment.recovery !== null &&

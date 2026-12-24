@@ -5,6 +5,7 @@ import type { EndpointRow } from "../runtime-types.js";
 import { baseTeamsConversationId } from "../microsoft-teams/resources.js";
 import { slackResourceLabelIsFallback } from "../slack/resources.js";
 import { telegramResourceLabelIsFallback } from "../telegram/resources.js";
+import { parseMatrixThreadId } from "../matrix/thread-id.js";
 
 import {
   canonicalTeamsThreadId,
@@ -87,6 +88,8 @@ function canonicalProviderResourceId(
   }
   if (provider === "telegram")
     return thread.channelId.replace(/^telegram:/, "");
+  if (provider === "matrix")
+    return parseMatrixThreadId(thread.channelId)?.roomId ?? thread.channelId;
   return thread.channelId;
 }
 
