@@ -10,6 +10,7 @@ import {
   agents,
   agentWakeupRequests,
   authUsers,
+  chatActions,
   chatEndpointLeases,
   chatEndpoints,
   chatMessageLinks,
@@ -326,6 +327,12 @@ describe("Matrix channel", () => {
     const { id: conversationId, issueId } = (await t.conversations())[0]!;
     await expect.poll(() => db.select().from(issueAttachments).where(eq(issueAttachments.issueId, issueId)), WAIT).toHaveLength(1);
 
+    // A board send and the wakeup of the message before it lock the task and the
+    // conversation in opposite order, so let the wakeup settle first.
+    await expect.poll(async () =>
+      (await db.select({ status: chatActions.status }).from(chatActions)
+        .where(and(eq(chatActions.endpointId, t.endpointId), eq(chatActions.kind, "inbound_wakeup")))).map((action) => action.status), WAIT)
+      .toEqual(["processed"]);
     const report = Buffer.from("secret report");
     const stored = await t.storage.putFile({
       companyId: t.companyId, namespace: `issues/${issueId}`, originalFilename: "report.csv", contentType: "text/csv", body: report,
