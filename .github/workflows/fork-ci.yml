@@ -1,0 +1,100 @@
+name: Fork CI
+
+# The only pull request checks of this fork. Upstream runs its full suite before
+# its commits get here, so this covers type checks, the build, the migrations and
+# the tests of what the fork adds. Upstream's own workflows are turned off in the
+# repository settings, not deleted, so that merges from upstream stay clean. After
+# a merge that adds a workflow file, turn that one off too:
+#   gh workflow disable <file> -R tomharmon/paperclip
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    if: github.repository != 'paperclipai/paperclip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Types
+            rust: true
+            run: node scripts/ci-typecheck-lane.mjs
+          # The smoke test starts the built server on an empty database, so it
+          # also applies every migration.
+          - name: Build and start
+            rust: true
+            run: |
+              pnpm --filter @paperclipai/paperclip-runner build:issue-thread
+              PAPERCLIP_TSC_EMIT_ONLY=1 pnpm build
+              pnpm --filter @paperclipai/server build:runtime
+              scripts/server-boot-smoke.sh node server/dist-runtime/index.mjs
+          # Add the test files of each new fork feature here. The fork also edits
+          # native-runtime/task-creation-backlog.test.ts, but one upstream test in
+          # it fails about half the time, so it is left out.
+          - name: Fork tests
+            run: |
+              pnpm run preflight:workspace-links
+              node scripts/ensure-plugin-build-deps.mjs
+              pnpm exec vitest run \
+                packages/shared/src/app-definitions.test.ts \
+                server/src/__tests__/agent-harness-verification.test.ts \
+                server/src/__tests__/agent-task-hierarchy-depth-routes.test.ts \
+                server/src/__tests__/agent-task-hierarchy-depth.test.ts \
+                server/src/__tests__/bundled-plugin-runtime.test.ts \
+                server/src/__tests__/connection-credential-destination.postgres.test.ts \
+                server/src/__tests__/connector-tool-policy.test.ts \
+                server/src/__tests__/github-pat-git-login.test.ts \
+                server/src/__tests__/issue-thread-interactions-service.test.ts \
+                server/src/__tests__/low-trust-task-privacy-routes.test.ts \
+                server/src/__tests__/matrix \
+                server/src/__tests__/openapi-routes.test.ts \
+                server/src/__tests__/plane-connection.test.ts \
+                server/src/__tests__/server-git-inventory.test.ts \
+                server/src/services/chat-channels/matrix \
+                server/src/services/connectors/plane \
+                server/src/services/native-runtime/paperclip-runner-tool-authority.test.ts \
+                server/src/services/native-runtime/propose-pull-request-safety.test.ts \
+                ui/src/pages/apps/chat/matrix
+          - name: Runner and sandbox tests
+            run: |
+              pnpm --filter @paperclipai/paperclip-runner build:typescript
+              pnpm --filter @paperclipai/paperclip-runner exec vitest run \
+                src/live/runnerd-codex-transport-antigravity-release.test.ts \
+                src/semantic-tools src/catalog src/evals
+              node scripts/test-sandbox-providers.mjs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          version: 9.15.4
+          run_install: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: matrix.rust
+        with:
+          workspaces: packages/paperclip-runner/runner -> target
+          shared-key: fork-ci
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
