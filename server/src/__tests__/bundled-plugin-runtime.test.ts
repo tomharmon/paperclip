@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { build, transform } from "esbuild";
 import { bundleRuntime } from "../../scripts/bundle-runtime.mjs";
-import { resolveBundledPluginRuntimeLoader } from "../services/bundled-plugin-runtime.js";
+import { findLocalPluginRuntimeLoader, resolveBundledPluginRuntimeLoader } from "../services/bundled-plugin-runtime.js";
 
 const roots: string[] = [];
 function fixture() {
@@ -68,5 +68,22 @@ describe("current image plugin runtime loader", () => {
     const outside = fixture().loader;
     fs.symlinkSync(outside, loader);
     expect(() => resolveBundledPluginRuntimeLoader(moduleDirectory)).toThrow("escapes the current image");
+  });
+});
+
+describe("local plugin runtime loader", () => {
+  it("uses the server's loader in a release image, which has no cli/node_modules", () => {
+    const { root, loader } = fixture();
+    expect(findLocalPluginRuntimeLoader(path.join(root, "server", "dist-runtime"))).toBe(loader);
+  });
+
+  it("finds a loader in this checkout", () => {
+    expect(fs.existsSync(findLocalPluginRuntimeLoader() ?? "")).toBe(true);
+  });
+
+  it("returns null when the server has no loader", () => {
+    const { root, loader } = fixture();
+    fs.rmSync(loader);
+    expect(findLocalPluginRuntimeLoader(path.join(root, "server", "dist-runtime"))).toBeNull();
   });
 });
