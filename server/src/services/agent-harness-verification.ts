@@ -64,7 +64,11 @@ export function harnessVerificationDigest(input: {
 }
 
 export function assertHarnessTestPassed(result: AdapterEnvironmentTestResult) {
-  const verified = result.checks.some(check => check.level === "info" &&
+  // On a remote machine Google checks the account and model at the first run, so
+  // the verified runtime is all this test can prove. It reports that as a warning.
+  const antigravityRuntimeReady = result.adapterType === "paperclip_runner" && result.checks.some(check =>
+    check.code === "antigravity_remote_runtime_ready" && check.level === "warn");
+  const verified = antigravityRuntimeReady || result.checks.some(check => check.level === "info" &&
     (/hello_probe_(passed|succeeded)$/.test(check.code) || check.code === "ai_connection_api_key_reverified" || check.code === "copilot_metadata_verified"
       || (result.adapterType === "paperclip_runner" && (check.code === "cursor_cloud_account_ready" || check.code === "azure_foundry_profile_selected"))));
   const authenticationFailed = result.checks.some(check =>
