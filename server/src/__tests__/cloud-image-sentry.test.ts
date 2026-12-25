@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  *
  * The self-hosted image, built from the `production` target, keeps
  * `@sentry/node` as a true optional peer dependency: the operator installs
- * it themselves. The explicit preview image installs the packages the
+ * it themselves. A preview build installs the packages the
  * `CLOUD_BUNDLED_SERVER_DEPS` build argument names, so a managed tenant
  * gets server error reports with no separate install step. The stage
  * reads each package's version from the `peerDependencies` block of
@@ -19,8 +19,8 @@ import { describe, expect, it } from "vitest";
  * after the `production` stage body ends; the Dockerfile and the docker
  * workflow carry no literal version pin (they read the version from
  * `server/package.json` at build time instead); the `cloud-server-deps`
- * stage declares the `CLOUD_BUNDLED_SERVER_DEPS` build argument with a
- * default that names `@sentry/node`; and no committed manifest re-declares the
+ * stage declares the `CLOUD_BUNDLED_SERVER_DEPS` build argument with an
+ * empty default; and no committed manifest re-declares the
  * version.
  */
 
@@ -96,19 +96,11 @@ describe("cloud image Sentry install", () => {
     }
   });
 
-  it("declares the CLOUD_BUNDLED_SERVER_DEPS build argument with a default that names @sentry/node", () => {
-    const argPattern = /^ARG\s+CLOUD_BUNDLED_SERVER_DEPS="([^"]*)"/m;
-    const match = dockerfile.match(argPattern);
-    expect(
-      match,
-      "the Dockerfile must declare ARG CLOUD_BUNDLED_SERVER_DEPS with a quoted default value",
-    ).not.toBeNull();
-
-    const names = (match?.[1] ?? "").split(/\s+/).filter(Boolean);
-    expect(
-      names,
-      "the CLOUD_BUNDLED_SERVER_DEPS default must name @sentry/node",
-    ).toContain("@sentry/node");
+  it("installs nothing unless a build names packages in CLOUD_BUNDLED_SERVER_DEPS", () => {
+    // Anything added under server/node_modules by default creates
+    // server/node_modules/.pnpm, and Runner then refuses the workspace's
+    // Claude and Codex bridges.
+    expect(dockerfile).toMatch(/^ARG\s+CLOUD_BUNDLED_SERVER_DEPS=""$/m);
   });
 
   it("declares no committed manifest that re-states the version", () => {
