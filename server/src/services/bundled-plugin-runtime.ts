@@ -37,3 +37,17 @@ export function resolveBundledPluginRuntimeLoader(
   })) throw new Error("Managed plugin runtime loader escapes the current image");
   return loader;
 }
+
+/**
+ * The TypeScript loader for a plugin installed from a local path, or null when
+ * this server has none. Workspace packages such as `@paperclipai/shared` export
+ * their TypeScript source, so a local plugin that imports them needs it. A
+ * release image has tsx only under `server/node_modules`, not under `cli`.
+ */
+export function findLocalPluginRuntimeLoader(moduleDirectory?: string): string | null {
+  try {
+    return resolveBundledPluginRuntimeLoader(moduleDirectory);
+  } catch {
+    return null;
+  }
+}

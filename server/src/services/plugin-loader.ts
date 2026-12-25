@@ -1,4 +1,4 @@
-import { resolveBundledPluginRuntimeLoader } from "./bundled-plugin-runtime.js";
+import { findLocalPluginRuntimeLoader, resolveBundledPluginRuntimeLoader } from "./bundled-plugin-runtime.js";
 import { notifyPluginAvailability } from "./delivery-work-notifications.js";
 import { finishServiceShutdown } from "../shutdown.js";
 /**
@@ -90,8 +90,6 @@ export const DEFAULT_LOCAL_PLUGIN_DIR = path.join(
   ".paperclip",
   "plugins",
 );
-
-const DEV_TSX_LOADER_PATH = path.resolve(__dirname, "../../../cli/node_modules/tsx/dist/loader.mjs");
 
 /**
  * Model-provider API keys that sandbox-provider plugins (e.g.
@@ -2481,8 +2479,9 @@ export function pluginLoader(
 
       if (prebuiltOnly) {
         workerOptions.execArgv = ["--import", resolveBundledPluginRuntimeLoader()];
-      } else if (activePlugin.packagePath && existsSync(DEV_TSX_LOADER_PATH)) {
-        workerOptions.execArgv = ["--import", DEV_TSX_LOADER_PATH];
+      } else if (activePlugin.packagePath) {
+        const loader = findLocalPluginRuntimeLoader();
+        if (loader) workerOptions.execArgv = ["--import", loader];
       }
 
       await workerManager.startWorker(pluginId, workerOptions);
