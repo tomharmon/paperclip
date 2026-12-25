@@ -509,6 +509,25 @@ export const queryKeys = {
       status: "open" | "resolved" | "all" = "all",
     ) => ["routines", "document-annotations", routineId, key, status] as const,
   },
+  routineTemplates: {
+    all: ["routine-templates"] as const,
+    company: (companyId: string) => ["routine-templates", companyId] as const,
+    list: (
+      companyId: string,
+      filters: { q?: string; category?: string; connection?: string; role?: string } = {},
+    ) =>
+      [
+        "routine-templates",
+        companyId,
+        "list",
+        filters.q ?? "",
+        filters.category ?? "__all__",
+        filters.connection ?? "__all__",
+        filters.role ?? "__all__",
+      ] as const,
+    detail: (companyId: string, ref: string) =>
+      ["routine-templates", companyId, "detail", ref] as const,
+  },
   folders: {
     list: (companyId: string, kind: string) =>
       ["folders", companyId, kind] as const,
@@ -673,6 +692,8 @@ export const queryKeys = {
       ["sidebar-preferences", "company-order", userId] as const,
     projectOrder: (companyId: string, userId: string) =>
       ["sidebar-preferences", "project-order", companyId, userId] as const,
+    pinnedNavigation: (companyId: string, userId: string) =>
+      ["sidebar-preferences", "pinned-navigation", companyId, userId] as const,
   },
   recentTasks: {
     all: (companyId: string) => ["recent-tasks", companyId] as const,
@@ -848,6 +869,8 @@ export const queryKeys = {
       ] as const,
     detail: (companyId: string, teamId: string, opts?: { breakGlass?: boolean }) =>
       ["teams", companyId, "detail", teamId, opts?.breakGlass ? "break-glass" : "normal"] as const,
+    forPrincipal: (companyId: string, subjectType: "user" | "agent", subjectId: string) =>
+      ["teams", companyId, "principal", subjectType, subjectId] as const,
   },
 };
 

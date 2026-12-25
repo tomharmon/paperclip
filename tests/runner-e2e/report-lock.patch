@@ -1,62 +1,27 @@
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index 8d4553bd6..46e436dbd 100644
+index 46e436dbd..766ab8e95 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -1178,6 +1178,9 @@ importers:
-       '@github/copilot-linux-x64':
-         specifier: 1.0.88
-         version: 1.0.88
-+      '@matrix-org/matrix-sdk-crypto-nodejs':
-+        specifier: 0.8.0
-+        version: 0.8.0
-     devDependencies:
-       '@opentelemetry/context-async-hooks':
-         specifier: 2.10.0
-@@ -3285,6 +3288,10 @@ packages:
-   '@marijn/find-cluster-break@1.0.4':
-     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
+@@ -885,6 +885,12 @@ importers:
+         specifier: ^7.0.2
+         version: 7.0.2
  
-+  '@matrix-org/matrix-sdk-crypto-nodejs@0.8.0':
-+    resolution: {integrity: sha512-EGYJfxr+UY4GtSeUr/+vxtotveycr/CjE0K9kYEb7lHifTUB2mQ+XG9eKoRHvotn2mPFy+mrHJ19CPwAA0//BA==}
-+    engines: {node: '>= 24'}
++  packages/routines-catalog:
++    devDependencies:
++      '@types/node':
++        specifier: ^24.0.0
++        version: 24.13.3
 +
-   '@mdx-js/react@3.1.1':
-     resolution: {integrity: sha512-f++rKLQgUVYDAtECQ6fn/is15GkEH9+nZPM3MS0RcxVqoTfawHvDlSCH7JbMhAM6uJ32v3eXLvLmLvjGu7PTQw==}
-     peerDependencies:
-@@ -8067,6 +8074,11 @@ packages:
-     engines: {node: '>=10.5.0'}
-     deprecated: Use your platform's native DOMException instead
- 
-+  node-downloader-helper@2.1.11:
-+    resolution: {integrity: sha512-882fH2C9AWdiPCwz/2beq5t8FGMZK9Dx8TJUOIxzMCbvG7XUKM5BuJwN5f0NKo4SCQK6jR4p2TPm54mYGdGchQ==}
-+    engines: {node: '>=14.18'}
-+    hasBin: true
-+
-   node-fetch@3.3.2:
-     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
-     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
-@@ -11393,6 +11405,14 @@ snapshots:
- 
-   '@marijn/find-cluster-break@1.0.4': {}
- 
-+  '@matrix-org/matrix-sdk-crypto-nodejs@0.8.0':
-+    dependencies:
-+      https-proxy-agent: 7.0.6
-+      node-downloader-helper: 2.1.11
-+    transitivePeerDependencies:
-+      - supports-color
-+    optional: true
-+
-   '@mdx-js/react@3.1.1(@types/react@19.2.18)(react@19.2.8)':
+   packages/shared:
      dependencies:
-       '@types/mdx': 2.0.14
-@@ -16220,6 +16240,9 @@ snapshots:
- 
-   node-domexception@1.0.0: {}
- 
-+  node-downloader-helper@2.1.11:
-+    optional: true
-+
-   node-fetch@3.3.2:
-     dependencies:
-       data-uri-to-buffer: 4.0.1
+       three:
+@@ -1191,6 +1197,9 @@ importers:
+       '@paperclipai/paperclip-runner':
+         specifier: workspace:*
+         version: link:../packages/paperclip-runner
++      '@paperclipai/routines-catalog':
++        specifier: workspace:*
++        version: link:../packages/routines-catalog
+       '@types/compression':
+         specifier: ^1.8.1
+         version: 1.8.1
