@@ -62,6 +62,23 @@ describe("saved harness verification", () => {
     expect(() => assertHarnessTestPassed(result(status, [...codes]))).not.toThrow();
   });
 
+  const remoteAntigravityResult = (overrides: Partial<AdapterEnvironmentTestResult> = {}): AdapterEnvironmentTestResult => ({
+    adapterType: "paperclip_runner", status: "warn", testedAt: new Date().toISOString(),
+    checks: [{ code: "antigravity_remote_runtime_ready", level: "warn", message: "Verified remote runtime. No prompt was sent." }],
+    ...overrides,
+  });
+
+  it("admits Antigravity on a remote machine with the verified runtime", () => {
+    expect(() => assertHarnessTestPassed(remoteAntigravityResult())).not.toThrow();
+  });
+  it("still rejects remote Antigravity when the test failed, needs sign-in, or used another adapter", () => {
+    expect(() => assertHarnessTestPassed(remoteAntigravityResult({ status: "fail" }))).toThrow("The harness test failed");
+    const signedOut = remoteAntigravityResult();
+    signedOut.checks.push({ code: ADAPTER_AUTH_MISSING_CHECK_CODE, level: "warn", message: "Sign in." });
+    expect(() => assertHarnessTestPassed(signedOut)).toThrow(expect.objectContaining({ code: "harness_auth_failed" }));
+    expect(() => assertHarnessTestPassed(remoteAntigravityResult({ adapterType: "process" }))).toThrow("The harness test failed");
+  });
+
   const cloudAccountResult = (modelListed = true): AdapterEnvironmentTestResult => ({
     adapterType: "paperclip_runner", status: "warn", testedAt: new Date().toISOString(),
     checks: [
