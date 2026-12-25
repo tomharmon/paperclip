@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   companySecrets,
   heartbeatRuns,
@@ -11,7 +12,7 @@ import {
   type Db,
 } from "@paperclipai/db";
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
-import { isGitHubDotCom } from "./github-fetch.js";
+import { ghFetch, isGitHubDotCom } from "./github-fetch.js";
 import { secretService } from "./secrets.js";
 import { toolAccessService } from "./tool-access.js";
 import { sharedAgentGrantIds } from "./tool-access/connections/agent-grant.js";
@@ -571,6 +572,42 @@ export async function filterResolvedGitHubConnectionsForRun<T extends {
   );
 }
 
+/** Keeps a slow GitHub API from holding up the git or gh command that waits for its login. */
+const GITHUB_TOKEN_ACCOUNT_TIMEOUT_MS = 5_000;
+const GITHUB_TOKEN_ACCOUNT_CACHE_LIMIT = 200;
+const githubTokenAccounts = new Map<string, { userId: string; login: string }>();
+
+/**
+ * The account a personal access token belongs to, used as the commit author. A token's
+ * account never changes, so each token is looked up once per process. Best effort: when
+ * GitHub does not answer, the token still works and commits need their own identity.
+ */
+async function githubAccountForToken(token: string): Promise<{ userId: string; login: string } | undefined> {
+  const key = createHash("sha256").update(token).digest("hex");
+  const known = githubTokenAccounts.get(key);
+  if (known) return known;
+  try {
+    const response = await ghFetch("https://api.github.com/user", {
+      signal: AbortSignal.timeout(GITHUB_TOKEN_ACCOUNT_TIMEOUT_MS),
+      headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return undefined;
+    }
+    const user = await response.json() as { id?: unknown; login?: unknown } | null;
+    if (!Number.isSafeInteger(user?.id) || typeof user?.login !== "string" || !/^[a-z\d][a-z\d_-]*$/i.test(user.login)) {
+      return undefined;
+    }
+    const account = { userId: String(user.id), login: user.login };
+    if (githubTokenAccounts.size >= GITHUB_TOKEN_ACCOUNT_CACHE_LIMIT) githubTokenAccounts.clear();
+    githubTokenAccounts.set(key, account);
+    return account;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function resolveManagedGitHubCredential(
   db: Db,
   secrets: GitCredentialSecretsDeps,
@@ -624,10 +661,14 @@ export async function resolveManagedGitHubCredential(
         heartbeatRunId: context.heartbeatRunId,
       });
     }
-    const accessRef = grant.credentialSecretRefs.find((ref) => ref.configPath === "oauth.access_token");
+    // A sign-in grant proves its repository reach through GitHub App installations. A
+    // grant made with a personal access token has none: GitHub enforces the token's scope.
+    const signInRef = grant.credentialSecretRefs.find((ref) => ref.configPath === "oauth.access_token");
+    const accessRef = signInRef
+      ?? grant.credentialSecretRefs.find((ref) => ref.configPath === "credentials.authorization");
     const github = grant.providerTenant?.github;
-    if (!accessRef || !github) return { configured: true, identitySource: selection.identitySource, error: "The managed GitHub identity is incomplete" };
-    if (github.installationCount < 1 || github.repositoryCount < 1) {
+    if (!accessRef || (signInRef && !github)) return { configured: true, identitySource: selection.identitySource, error: "The managed GitHub identity is incomplete" };
+    if (signInRef && github && (github.installationCount < 1 || github.repositoryCount < 1)) {
       return { configured: true, identitySource: selection.identitySource, error: "The managed GitHub identity no longer has repository access" };
     }
     const accessContext = {
@@ -663,13 +704,19 @@ export async function resolveManagedGitHubCredential(
     } else {
       token = await secrets.resolveSecretValue(companyId, accessRef.secretId, accessRef.versionSelector ?? "latest", { accessContext });
     }
+    let githubIdentity = github ? { userId: github.userId, login: github.login } : undefined;
+    if (!signInRef) {
+      token = token.trim().replace(/^(?:Bearer|token)(?:\s+|$)/i, "");
+      if (!token) return { configured: true, identitySource: selection.identitySource, error: "The GitHub personal access token is empty" };
+      githubIdentity = await githubAccountForToken(token);
+    }
     return {
       configured: true, identitySource: selection.identitySource,
       credential: {
         token,
         source: "managed_connection" as const,
         secretName: null,
-        githubIdentity: { userId: github.userId, login: github.login },
+        ...(githubIdentity ? { githubIdentity } : {}),
         identitySource: grant.kind === "agent" ? "dedicated" as const : "personal" as const,
         connectionId: grant.connectionId,
         grantId: grant.id,

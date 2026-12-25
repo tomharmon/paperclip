@@ -37,6 +37,8 @@ policies.
 
 Executions with managed GitHub configured receive token-free `git` and `gh` launchers. Each launcher invocation resolves one eligible credential from the current run's accepted identity at operation start. A `gh` command's child Git processes inherit that command's captured identity; later steering does not change already-started operations.
 
+A connection made with a personal access token works the same way as a signed-in one: managed `git` and `gh` use the token, and GitHub enforces its scope. Paperclip asks GitHub once per server process whose token it is, so managed commits are authored as that account. If GitHub does not answer, the token is still used.
+
 When the broker returns a managed credential, `gh repo create`, its
 `gh repo new` alias, and `gh repo fork` stop before they run. The message
 names the connection's `create_repository` or `fork_repository` tool. Those
