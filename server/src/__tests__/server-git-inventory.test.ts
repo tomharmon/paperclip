@@ -87,7 +87,15 @@ const REPORTS_THE_ERROR: Record<string, number> = {
 type Syntax = { type: string; start: number; end: number; name?: string; id?: Syntax | null; init?: Syntax | null; body?: Syntax | null; local?: Syntax; block?: Syntax; handler?: Syntax | null; callee?: Syntax; object?: Syntax; property?: Syntax; arguments?: Syntax[]; param?: Syntax | null; params?: Syntax[]; argument?: Syntax | null; specifiers?: Syntax[]; imported?: Syntax; source?: Syntax; key?: Syntax; value?: unknown };
 const isSyntax = (value: unknown): value is Syntax => typeof value === "object" && value !== null && typeof (value as Syntax).type === "string";
 const partsOf = (syntax: Syntax) => Object.values(syntax).flatMap((value) => Array.isArray(value) ? value : [value]).filter(isSyntax);
-const everyPart = (syntax: Syntax): Syntax[] => [syntax, ...partsOf(syntax).flatMap(everyPart)];
+// Collects into one array: this visits millions of parts, and copying them at every level doubled the time.
+function everyPart(syntax: Syntax, parts: Syntax[] = []): Syntax[] {
+  parts.push(syntax);
+  for (const value of Object.values(syntax)) {
+    if (typeof value !== "object" || value === null) continue;
+    for (const part of Array.isArray(value) ? value : [value]) if (isSyntax(part)) everyPart(part, parts);
+  }
+  return parts;
+}
 
 function fileOf(file: string, source: string): string {
   const place = source.startsWith(".") ? path.posix.join(path.posix.dirname(file), source) : source.replace(/^@paperclipai\/adapter-utils/, "packages/adapter-utils/src");
